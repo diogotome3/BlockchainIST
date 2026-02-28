@@ -3,7 +3,7 @@ syntax = "proto3";
 package pt.tecnico.blockchainist.contract;
 
 import "common.proto";
-
+ 
 // The following option causes top-level messages, enums, and services to be
 // defined at the package level, rather than inside an outer class named after
 // the .proto file.

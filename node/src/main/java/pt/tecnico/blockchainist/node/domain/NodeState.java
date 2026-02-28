@@ -1,34 +1,106 @@
 package pt.tecnico.blockchainist.node.domain;
 
+import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.ArrayList;
+
+import pt.tecnico.blockchainist.contract.CreateWalletRequest;
+import pt.tecnico.blockchainist.contract.DeleteWalletRequest;
+import pt.tecnico.blockchainist.contract.Transaction;
+import pt.tecnico.blockchainist.contract.TransferRequest;
 
 public class NodeState {
     
-    // TODO Declare state maintained by each node
     // - The set of wallets, indexed by their identifiers, and their owner user identifiers (including the 'bc' wallet)
     // - The balance of each wallet
     // - The transaction ledger (up to A.2, a chain of individual transactions; after B.1, a chain of blocks)
 
+    private Map<String, String> walletUser;    // walletId -> userId
+    private Map<String, Long> walletBalance;     // walletId -> balance
+    private List<Transaction> ledger; 
+
     public NodeState() {
-        // TODO
+        this.walletUser = new HashMap<>();
+        this.walletBalance = new HashMap<>();
+        this.ledger = new ArrayList<>();
+
+        createWallet("bc", "bc");
     }
+
 
     private void createWallet(String userId, String walletId) {
-        // TODO
+        if(walletUser.containsKey(walletId)) {
+            throw new IllegalArgumentException("Wallet already exists: " + walletId);
+        }
+
+        walletUser.put(walletId, userId);
+        walletBalance.put(walletId, 0L);
+
+        CreateWalletRequest request = CreateWalletRequest.newBuilder().setUserId(userId).setWalletId(walletId).build();
+        Transaction transaction = Transaction.newBuilder().setCreateWallet(request).build();
+        ledger.add(transaction);
     }
+
 
     private void deleteWallet(String userId, String walletId) {
-        // TODO
+        if(!walletUser.containsKey(walletId)) {
+            throw new IllegalArgumentException("Wallet does not exist: " + walletId);
+        }
+        if(walletBalance.get(walletId) != 0L) {
+            throw new IllegalArgumentException("Wallet: " + walletId + " balance is not zero: " + walletBalance.get(walletId));
+        }
+        if(!walletUser.get(walletId).equals(userId)) {
+            throw new IllegalArgumentException("User " + userId + " does not own wallet " + walletId);
+        }
+
+        walletUser.remove(walletId);
+        walletBalance.remove(walletId);
+
+        DeleteWalletRequest request = DeleteWalletRequest.newBuilder().setUserId(userId).setWalletId(walletId).build();
+        Transaction transaction = Transaction.newBuilder().setDeleteWallet(request).build();
+        ledger.add(transaction);
     }
+
 
     private void transfer(String srcUserId, String srcWalletId, String dstWalletId, Long amount) {
-        // TODO
+        if(!walletUser.containsKey(srcWalletId)) {
+            throw new IllegalArgumentException("Source wallet does not exist: " + srcWalletId);
+        }
+        if(!walletUser.containsKey(dstWalletId)) {
+            throw new IllegalArgumentException("Destination wallet does not exist: " + dstWalletId);
+        }
+        if(!walletUser.get(srcWalletId).equals(srcUserId)) {
+            throw new IllegalArgumentException("User: " + srcUserId + " does not own source wallet: " + srcWalletId);
+        }
+        if(walletBalance.get(srcWalletId) < amount) {
+            throw new IllegalArgumentException("Source wallet: " + srcWalletId + " balance is insufficient: " + walletBalance.get(srcWalletId));
+        }
+        if(amount <= 0) {
+            throw new IllegalArgumentException("Transfer amount must be positive: " + amount);
+        }
+
+        walletBalance.put(srcWalletId, walletBalance.get(srcWalletId) - amount);
+        walletBalance.put(dstWalletId, walletBalance.get(dstWalletId) + amount);
+
+        TransferRequest request = TransferRequest.newBuilder().setSrcUserId(srcUserId).setSrcWalletId(srcWalletId).setDstWalletId(dstWalletId).setValue(amount).build();
+        Transaction transaction = Transaction.newBuilder().setTransfer(request).build();
+        ledger.add(transaction);
     }
 
-    public long readBalance(String walletId) {
-        // TODO
-        return -1L;
+
+    public long readBalance(String walletId) { // Não é transação
+        if(!walletUser.containsKey(walletId)) {
+            throw new IllegalArgumentException("Wallet does not exist: " + walletId);
+        }
+
+        return walletBalance.get(walletId);
     }
 
-    // TODO Add other operations (e.g., getBlockchainState)
+
+    public List<Transaction> getBlockchainState() { // Não é transação
+        return ledger;
+    }
+
 
 }
