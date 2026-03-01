@@ -21,7 +21,7 @@ public class ClientMain {
         ArrayList<ClientNodeService> nodes = new ArrayList<>(args.length);
         for (String arg : args) {
             String[] split = arg.split(":");
-            if (split.length != 3) {
+            if (split.length != 3) {    // ?????
                 System.err.println("Invalid argument: " + arg);
                 printUsage();
                 return;
@@ -40,7 +40,7 @@ public class ClientMain {
                 printUsage();
                 return;
             }
-            String organization = split[2];
+            String organization = split[2];  // ????
 
             nodes.add(new ClientNodeService(host, port, organization));
         }

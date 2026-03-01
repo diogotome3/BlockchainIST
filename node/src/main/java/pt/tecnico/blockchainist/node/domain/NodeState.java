@@ -29,7 +29,7 @@ public class NodeState {
     }
 
 
-    private void createWallet(String userId, String walletId) {
+    public synchronized void createWallet(String userId, String walletId) {
         if(walletUser.containsKey(walletId)) {
             throw new IllegalArgumentException("Wallet already exists: " + walletId);
         }
@@ -43,7 +43,7 @@ public class NodeState {
     }
 
 
-    private void deleteWallet(String userId, String walletId) {
+    public synchronized void deleteWallet(String userId, String walletId) {
         if(!walletUser.containsKey(walletId)) {
             throw new IllegalArgumentException("Wallet does not exist: " + walletId);
         }
@@ -63,7 +63,7 @@ public class NodeState {
     }
 
 
-    private void transfer(String srcUserId, String srcWalletId, String dstWalletId, Long amount) {
+    public synchronized void transfer(String srcUserId, String srcWalletId, String dstWalletId, Long amount) {
         if(!walletUser.containsKey(srcWalletId)) {
             throw new IllegalArgumentException("Source wallet does not exist: " + srcWalletId);
         }
@@ -98,9 +98,9 @@ public class NodeState {
     }
 
 
-    public List<Transaction> getBlockchainState() { // Não é transação
-        return ledger;
+    public synchronized List<Transaction> getBlockchainState() { // Não é transação
+        List<Transaction> ledgerCopy = new ArrayList<>(ledger);
+        return ledgerCopy;
     }
-
 
 }
