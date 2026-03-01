@@ -1,5 +1,5 @@
 syntax = "proto3";
-
+ 
 package pt.tecnico.blockchainist.contract;
 
 // The following option causes top-level messages, enums, and services to be
