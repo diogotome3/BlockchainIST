@@ -1,10 +1,14 @@
 package pt.tecnico.blockchainist.client;
 
 import java.util.ArrayList;
-
+ 
 import pt.tecnico.blockchainist.client.grpc.ClientNodeService;
 
 public class ClientMain {
+
+    /** Set flag to true to print debug messages. 
+	 * The flag can be set using the -Ddebug command line option. */
+	private static final boolean DEBUG_FLAG = (System.getProperty("debug") != null);
 
     public static void main(String[] args) {
 
@@ -21,7 +25,7 @@ public class ClientMain {
         ArrayList<ClientNodeService> nodes = new ArrayList<>(args.length);
         for (String arg : args) {
             String[] split = arg.split(":");
-            if (split.length != 3) {    // ?????
+            if (split.length != 2) {    // ?????
                 System.err.println("Invalid argument: " + arg);
                 printUsage();
                 return;
@@ -40,9 +44,9 @@ public class ClientMain {
                 printUsage();
                 return;
             }
-            String organization = split[2];  // ????
+            // String organization = split[2];  // ????
 
-            nodes.add(new ClientNodeService(host, port, organization));
+            nodes.add(new ClientNodeService(host, port, DEBUG_FLAG));
         }
 
         CommandProcessor processor = new CommandProcessor(nodes);
@@ -50,6 +54,6 @@ public class ClientMain {
     }
 
     private static void printUsage() {
-        System.err.println("Usage: mvn exec:java -Dexec.args=\"<host>:<port>:<organization> [<host>:<port>:<organization> ...]\"");
+        System.err.println("Usage: mvn exec:java [-Ddebug=true] [-Dexec.args=\"<host>:<port>:<organization> [<host>:<port>:<organization> ...]\"]");
     }
 }

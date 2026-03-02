@@ -18,31 +18,31 @@ import io.grpc.stub.StreamObserver;
 public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
     private NodeState nodeState = new NodeState();
-    private boolean debug;
+    private static boolean debug;
 
     public NodeServiceImpl(boolean debug) {
-        if(debug) {
-            this.debug = true;
+        if (debug) {
+            NodeServiceImpl.debug = true;
             System.out.println("Debug mode enabled");
         }
     }
 
+    /** Helper method to print debug messages. */
+	private static void debug(String debugMessage) {
+		if (debug)
+			System.err.println(debugMessage);
+	}
 
     @Override
     public void createWallet(CreateWalletRequest request, StreamObserver<CreateWalletResponse> responseObserver) {
-        if(debug) {
-            System.out.println("Create wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
-        }
+        debug("Create wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
         String userId = request.getUserId();
         String walletId = request.getWalletId();
-
+ 
         try {
             nodeState.createWallet(userId, walletId);
         } catch (IllegalArgumentException e) {
-            // Imprimir no stderr apenas se tiver debug ou sempre ?
-            if (debug) {
                 System.err.println("Failed to create wallet: " + e.getMessage());
-            }
         }
         CreateWalletResponse response = CreateWalletResponse.newBuilder().build();
         responseObserver.onNext(response);
@@ -51,18 +51,14 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
     @Override
     public void deleteWallet(DeleteWalletRequest request, StreamObserver<DeleteWalletResponse> responseObserver) {
-        if(debug) {
-            System.out.println("Delete wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
-        }
+        debug("Delete wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
         String userId = request.getUserId();
         String walletId = request.getWalletId();
 
         try {
             nodeState.deleteWallet(userId, walletId);
         } catch (IllegalArgumentException e) {
-            if (debug) {
-                System.err.println("Failed to delete wallet: " + e.getMessage());
-            }
+            System.err.println("Failed to delete wallet: " + e.getMessage());
         }
         DeleteWalletResponse response = DeleteWalletResponse.newBuilder().build();
         responseObserver.onNext(response);
@@ -71,9 +67,7 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
     @Override
     public void transfer(TransferRequest request, StreamObserver<TransferResponse> responseObserver) {
-        if(debug) {
-            System.out.println("Transfer requested: srcUserId=" + request.getSrcUserId() + ", srcWalletId=" + request.getSrcWalletId() + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
-        }
+        debug("Transfer requested: srcUserId=" + request.getSrcUserId() + ", srcWalletId=" + request.getSrcWalletId() + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
         String srcUserId = request.getSrcUserId();
         String srcWalletId = request.getSrcWalletId();
         String dstWalletId = request.getDstWalletId();
@@ -82,9 +76,7 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         try {
             nodeState.transfer(srcUserId, srcWalletId, dstWalletId, amount);
         } catch (IllegalArgumentException e) {
-            if (debug) {
-                System.err.println("Failed to transfer: " + e.getMessage());
-            }
+            System.err.println("Failed to transfer: " + e.getMessage());
         }
         TransferResponse response = TransferResponse.newBuilder().build();
         responseObserver.onNext(response);
@@ -93,18 +85,14 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
     @Override
     public void readBalance(ReadBalanceRequest request, StreamObserver<ReadBalanceResponse> responseObserver) {
-        if(debug) {
-            System.out.println("Read balance requested: walletId=" + request.getWalletId());
-        }
+        debug("Read balance requested: walletId=" + request.getWalletId());
         String walletId = request.getWalletId();
         Long balance = 0L;
 
         try {
             balance = nodeState.readBalance(walletId);
         } catch (IllegalArgumentException e) {
-            if (debug) {
-                System.err.println("Failed to read balance: " + e.getMessage());
-            }
+            System.err.println("Failed to read balance: " + e.getMessage());
         }
         ReadBalanceResponse response = ReadBalanceResponse.newBuilder().setBalance(balance).build();
         responseObserver.onNext(response);
@@ -114,9 +102,7 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     @Override
     public void getBlockchainState(GetBlockchainStateRequest request, StreamObserver<GetBlockchainStateResponse> responseObserver) {
         GetBlockchainStateResponse response = GetBlockchainStateResponse.newBuilder().addAllTransactions(nodeState.getBlockchainState()).build();
-        if (debug) {
-            System.out.println("Blockchain state requested");
-        }
+        debug("Blockchain state requested");
         responseObserver.onNext(response);
         responseObserver.onCompleted();
     }

@@ -75,6 +75,13 @@
 						<!-- one argument per node-->
 						<argument>${node.host}:${node.port}:${node.org}</argument>
 					</arguments>
+					<!-- for the debug flag -->
+					<systemProperties>
+						<systemProperty>
+							<key>property</key>
+							<value>${property}</value>
+						</systemProperty>
+					</systemProperties>
 				</configuration>
 			</plugin>
 		</plugins>

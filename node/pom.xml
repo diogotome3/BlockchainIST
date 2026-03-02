@@ -76,6 +76,13 @@
 						<argument>${node.org}</argument>
 						<argument>${sequencer.host}:${sequencer.port}</argument>
 					</arguments>
+					<!-- for the debug flag -->
+					<systemProperties>
+						<systemProperty>
+							<key>property</key>
+							<value>${property}</value>
+						</systemProperty>
+					</systemProperties>
 				</configuration>
 			</plugin>
 		</plugins>

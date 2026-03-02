@@ -96,6 +96,10 @@ public class CommandProcessor {
             }
         }
         scanner.close();
+        // Shutdown gRPC channels
+        for (ClientNodeService node : nodes) {
+            node.shutdown();
+        }
     }
 
     private void create(String[] split, boolean isBlocking) {
@@ -108,7 +112,10 @@ public class CommandProcessor {
         Integer nodeIndex = Integer.parseInt(split[3]);
         Integer nodeDelay = Integer.parseInt(split[4]);
 
-        // TODO
+        // TODO 
+        // nodes.get(nodeIndex).createWallet(userId, walletId, nodeDelay);
+        // System.out.println(request + OK + response);
+
         System.out.println("TODO: createWallet(" + userId + ", " + walletId + ")");
     }
 

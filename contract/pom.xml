@@ -27,8 +27,8 @@
 		<version.protobuf-maven-plugin>0.6.1</version.protobuf-maven-plugin>
 		<version.maven-compiler-plugin>3.8.1</version.maven-compiler-plugin>
 
-		<version.grpc>1.60.0</version.grpc>
-		<version.protoc>3.25.1</version.protoc><!-- aligned with the gRPC dependency version -->
+		<version.grpc>1.70.0</version.grpc>
+		<version.protoc>3.25.5</version.protoc><!-- aligned with the gRPC dependency version -->
 		<version.javax.annotation-api>1.3.2</version.javax.annotation-api>
 	</properties>
 

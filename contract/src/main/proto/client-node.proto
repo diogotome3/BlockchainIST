@@ -9,7 +9,7 @@ import "common.proto";
 // the .proto file.
 option java_multiple_files = true;
 
-message CreateWalletResponse {} // É suposto ficar sem campos?
+message CreateWalletResponse {} 
 
 message DeleteWalletResponse {}
 
