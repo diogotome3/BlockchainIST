@@ -1,19 +1,18 @@
 package pt.tecnico.blockchainist.node;
 
-import pt.tecnico.blockchainist.node.domain.NodeState;
+import io.grpc.stub.StreamObserver;
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
 import pt.tecnico.blockchainist.contract.CreateWalletResponse;
 import pt.tecnico.blockchainist.contract.DeleteWalletRequest;
 import pt.tecnico.blockchainist.contract.DeleteWalletResponse;
-import pt.tecnico.blockchainist.contract.TransferRequest;
-import pt.tecnico.blockchainist.contract.TransferResponse;
-import pt.tecnico.blockchainist.contract.ReadBalanceRequest;
-import pt.tecnico.blockchainist.contract.ReadBalanceResponse;
 import pt.tecnico.blockchainist.contract.GetBlockchainStateRequest;
 import pt.tecnico.blockchainist.contract.GetBlockchainStateResponse;
 import pt.tecnico.blockchainist.contract.NodeServiceGrpc;
-
-import io.grpc.stub.StreamObserver;
+import pt.tecnico.blockchainist.contract.ReadBalanceRequest;
+import pt.tecnico.blockchainist.contract.ReadBalanceResponse;
+import pt.tecnico.blockchainist.contract.TransferRequest;
+import pt.tecnico.blockchainist.contract.TransferResponse;
+import pt.tecnico.blockchainist.node.domain.NodeState;
 
 public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
@@ -41,12 +40,17 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
  
         try {
             nodeState.createWallet(userId, walletId);
+
+            CreateWalletResponse response = CreateWalletResponse.newBuilder().build();
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+
         } catch (IllegalArgumentException e) {
-                System.err.println("Failed to create wallet: " + e.getMessage());
+            System.err.println("Failed to create wallet: " + e.getMessage());
+
+            // Send gRPC error to client
+            responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
         }
-        CreateWalletResponse response = CreateWalletResponse.newBuilder().build();
-        responseObserver.onNext(response);
-        responseObserver.onCompleted();
     }
 
     @Override
@@ -57,17 +61,24 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
         try {
             nodeState.deleteWallet(userId, walletId);
+
+            DeleteWalletResponse response = DeleteWalletResponse.newBuilder().build();
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+            
         } catch (IllegalArgumentException e) {
             System.err.println("Failed to delete wallet: " + e.getMessage());
+
+            // Send gRPC error to client
+            responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
         }
-        DeleteWalletResponse response = DeleteWalletResponse.newBuilder().build();
-        responseObserver.onNext(response);
-        responseObserver.onCompleted();
     }
 
     @Override
     public void transfer(TransferRequest request, StreamObserver<TransferResponse> responseObserver) {
-        debug("Transfer requested: srcUserId=" + request.getSrcUserId() + ", srcWalletId=" + request.getSrcWalletId() + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
+        debug("Transfer requested: srcUserId=" + request.getSrcUserId() + ", srcWalletId=" + request.getSrcWalletId() 
+        + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
+
         String srcUserId = request.getSrcUserId();
         String srcWalletId = request.getSrcWalletId();
         String dstWalletId = request.getDstWalletId();
@@ -75,12 +86,17 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
         try {
             nodeState.transfer(srcUserId, srcWalletId, dstWalletId, amount);
+
+            TransferResponse response = TransferResponse.newBuilder().build();
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+
         } catch (IllegalArgumentException e) {
             System.err.println("Failed to transfer: " + e.getMessage());
+
+            // Send gRPC error to client
+            responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
         }
-        TransferResponse response = TransferResponse.newBuilder().build();
-        responseObserver.onNext(response);
-        responseObserver.onCompleted();
     }
 
     @Override
@@ -91,12 +107,17 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
         try {
             balance = nodeState.readBalance(walletId);
+
+            ReadBalanceResponse response = ReadBalanceResponse.newBuilder().setBalance(balance).build();
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+
         } catch (IllegalArgumentException e) {
             System.err.println("Failed to read balance: " + e.getMessage());
+
+            // Send gRPC error to client
+            responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
         }
-        ReadBalanceResponse response = ReadBalanceResponse.newBuilder().setBalance(balance).build();
-        responseObserver.onNext(response);
-        responseObserver.onCompleted();
     }
 
     @Override

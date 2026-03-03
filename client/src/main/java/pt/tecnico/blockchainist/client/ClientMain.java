@@ -1,14 +1,18 @@
 package pt.tecnico.blockchainist.client;
 
 import java.util.ArrayList;
- 
+import java.util.Arrays;
+import java.util.List;
+
 import pt.tecnico.blockchainist.client.grpc.ClientNodeService;
 
 public class ClientMain {
 
     /** Set flag to true to print debug messages. 
 	 * The flag can be set using the -Ddebug command line option. */
-	private static final boolean DEBUG_FLAG = (System.getProperty("debug") != null);
+	// private static final boolean DEBUG_FLAG = (System.getProperty("debug") != null);
+
+    // Instead of the method provided above, the code combines it and can also find "-debug" in the arguments and activates the debug flag
 
     public static void main(String[] args) {
 
@@ -21,11 +25,21 @@ public class ClientMain {
             return;
         }
 
+        // Search for "-debug" 
+        List<String> argsList = Arrays.asList(args);
+        boolean debugFlag = argsList.contains("-debug") || (System.getProperty("debug") != null);;
+    
         // parse arguments
         ArrayList<ClientNodeService> nodes = new ArrayList<>(args.length);
         for (String arg : args) {
+
+            // finds debug arg somewhere and does not try to parse host:port
+            if (arg.equals("-debug")) {
+                continue; 
+            }
+
             String[] split = arg.split(":");
-            if (split.length != 2) {    // ?????
+            if (split.length != 2) {   
                 System.err.println("Invalid argument: " + arg);
                 printUsage();
                 return;
@@ -44,9 +58,15 @@ public class ClientMain {
                 printUsage();
                 return;
             }
-            // String organization = split[2];  // ????
 
-            nodes.add(new ClientNodeService(host, port, DEBUG_FLAG));
+            nodes.add(new ClientNodeService(host, port, debugFlag));
+        }
+
+        // no valid nodes
+        if (nodes.isEmpty()) {
+            System.err.println("No valid nodes");
+            printUsage();
+            return;
         }
 
         CommandProcessor processor = new CommandProcessor(nodes);

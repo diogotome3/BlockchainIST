@@ -1,9 +1,9 @@
 package pt.tecnico.blockchainist.node.domain;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.HashMap;
-import java.util.ArrayList;
 
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
 import pt.tecnico.blockchainist.contract.DeleteWalletRequest;
@@ -25,7 +25,8 @@ public class NodeState {
         this.walletBalance = new HashMap<>();
         this.ledger = new ArrayList<>();
 
-        createWallet("bc", "bc");
+        createWallet("BC", "bc");
+        walletBalance.put("bc", 1000L);
     }
 
 
@@ -89,7 +90,7 @@ public class NodeState {
     }
 
 
-    public long readBalance(String walletId) { // Não é transação
+    public synchronized long readBalance(String walletId) { // Não é transação
         if(!walletUser.containsKey(walletId)) {
             throw new IllegalArgumentException("Wallet does not exist: " + walletId);
         }
