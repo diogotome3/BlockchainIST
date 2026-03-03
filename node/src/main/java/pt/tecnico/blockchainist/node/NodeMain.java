@@ -1,9 +1,5 @@
 package pt.tecnico.blockchainist.node;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-
 import io.grpc.BindableService;
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
@@ -12,18 +8,11 @@ public class NodeMain {
 
     /** Set flag to true to print debug messages. 
 	 * The flag can be set using the -Ddebug command line option. */
-	//private static final boolean DEBUG_FLAG = (System.getProperty("debug") != null);
-
-    // Instead of the method provided above, the code combines it and can also find "-debug" in the arguments and activates the debug flag
-
+	private static final boolean DEBUG_FLAG = (System.getProperty("debug") != null);
 
     public static void main(String[] args) {
         
         System.out.println(NodeMain.class.getSimpleName());
-
-        // Search for "debug"
-        List<String> argsList = new ArrayList<>(Arrays.asList(args));
-        boolean debugFlag = argsList.remove("-debug") || (System.getProperty("debug") != null);
 
         // check arguments
         if (args.length < 3) {
@@ -39,9 +28,9 @@ public class NodeMain {
 
         // parse arguments
         try {
-            port = Integer.parseInt(argsList.get(0));
+            port = Integer.parseInt(args[0]);
         } catch (NumberFormatException e) {
-            System.err.println("Invalid port (" + argsList.get(0) + ")");
+            System.err.println("Invalid port (" + args[0] + ")");
             printUsage();
             return;
         }
@@ -50,12 +39,12 @@ public class NodeMain {
             printUsage();
             return;
         }
-        organization = argsList.get(1);
+        organization = args[1];
 
         // Sequencer que ainda não existe:
-        String[] split = argsList.get(2).split(":");
+        String[] split = args[2].split(":");
         if (split.length != 2) {
-            System.err.println("Invalid sequencer address (" + argsList.get(2) + ")");
+            System.err.println("Invalid sequencer address (" + args[2] + ")");
             printUsage();
             return;
         }
@@ -74,7 +63,7 @@ public class NodeMain {
         }
 
         // Create and start gRPC server
-        BindableService nodeService = new NodeServiceImpl(debugFlag);
+        BindableService nodeService = new NodeServiceImpl(DEBUG_FLAG);
         Server server = ServerBuilder.forPort(port).addService(nodeService).build();
         try{
             server.start();
@@ -87,6 +76,6 @@ public class NodeMain {
 
     
     private static void printUsage() {
-        System.err.println("Usage: mvn exec:java [-Ddebug=true] -Dexec.args=\"[-debug] <port> <organization> <sequencerHost:sequencerPort>\"");
+        System.err.println("Usage: mvn exec:java [-Ddebug=true] -Dexec.args=\"<port> <organization> <sequencerHost:sequencerPort>\"");
     }
 }

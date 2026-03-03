@@ -123,10 +123,7 @@ public class CommandProcessor {
             CreateWalletResponse response = nodes.get(nodeIndex).createWallet(userId, walletId, nodeDelay);
             // If it worked prints OK
             System.out.println(commandNumber + " OK");
-            String res = response.toString();
-            // Cleans extra "\n"
-            if (!res.isEmpty()) {System.out.print(res);}
-
+            System.out.print(response.toString());
         } catch (StatusRuntimeException e) {
             System.err.println(commandNumber + " ERRO: " + e.getStatus().getDescription());    
         }
@@ -145,12 +142,9 @@ public class CommandProcessor {
         try {
             // Call to node
             DeleteWalletResponse response = nodes.get(nodeIndex).deleteWallet(userId, walletId, nodeDelay);
-
             System.out.println(commandNumber + " OK");
-            String res = response.toString();
-            // Cleans extra "\n"
-            if (!res.isEmpty()) {System.out.print(res);}
-            
+            System.out.print(response.toString());
+
         } catch (StatusRuntimeException e) {
             System.err.println(commandNumber + " ERRO: " + e.getStatus().getDescription());
         }
@@ -168,11 +162,9 @@ public class CommandProcessor {
         try {
             // Call to node
             ReadBalanceResponse response = nodes.get(nodeIndex).readBalance(walletId, nodeDelay);
-
             System.out.println(commandNumber + " OK");
-            String res = response.toString();
-            // Cleans extra "\n"
-            if (!res.isEmpty()) {System.out.print(res);}
+            System.out.print(response.toString());  // Devolve "balance: <value>", mas nos exemplos está só o valor. Não devolve nada quando o saldo é 0 ???
+            // System.out.println(response.getBalance());
             
         } catch (StatusRuntimeException e) {
             System.err.println(commandNumber + " ERRO: " + e.getStatus().getDescription());
@@ -194,11 +186,8 @@ public class CommandProcessor {
         try {
             // Call to node
             TransferResponse response = nodes.get(nodeIndex).transfer(sourceUserId, sourceWalletId, destinationWalletId, amount, nodeDelay);
-
             System.out.println(commandNumber + " OK");
-            String res = response.toString();
-            // Cleans extra "\n"
-            if (!res.isEmpty()) {System.out.print(res);}
+            System.out.print(response.toString());
 
         } catch (StatusRuntimeException e) {
             System.err.println(commandNumber + " ERRO: " + e.getStatus().getDescription());
@@ -215,7 +204,6 @@ public class CommandProcessor {
         try {
             // Call to node
             GetBlockchainStateResponse response = nodes.get(nodeIndex).getBlockchainState();
-
             System.out.println(commandNumber + " OK");
             System.out.print(response.toString());
             
@@ -330,7 +318,7 @@ public class CommandProcessor {
         }
 
         if (!ID_PATTERN.matcher(split[3]).matches()) {
-            throw new IllegalArgumentException("Expected Destination Wallet ID to be composed of ASCII alphanumeric characters, got \"" + split[1] + "\"");
+            throw new IllegalArgumentException("Expected Destination Wallet ID to be composed of ASCII alphanumeric characters, got \"" + split[3] + "\"");
         }
 
         try {

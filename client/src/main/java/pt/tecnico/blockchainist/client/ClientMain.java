@@ -1,8 +1,6 @@
 package pt.tecnico.blockchainist.client;
 
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
 
 import pt.tecnico.blockchainist.client.grpc.ClientNodeService;
 
@@ -10,9 +8,7 @@ public class ClientMain {
 
     /** Set flag to true to print debug messages. 
 	 * The flag can be set using the -Ddebug command line option. */
-	// private static final boolean DEBUG_FLAG = (System.getProperty("debug") != null);
-
-    // Instead of the method provided above, the code combines it and can also find "-debug" in the arguments and activates the debug flag
+	private static final boolean DEBUG_FLAG = (System.getProperty("debug") != null);
 
     public static void main(String[] args) {
 
@@ -24,19 +20,10 @@ public class ClientMain {
             printUsage();
             return;
         }
-
-        // Search for "-debug" 
-        List<String> argsList = Arrays.asList(args);
-        boolean debugFlag = argsList.contains("-debug") || (System.getProperty("debug") != null);;
     
         // parse arguments
         ArrayList<ClientNodeService> nodes = new ArrayList<>(args.length);
         for (String arg : args) {
-
-            // finds debug arg somewhere and does not try to parse host:port
-            if (arg.equals("-debug")) {
-                continue; 
-            }
 
             String[] split = arg.split(":");
             if (split.length != 2) {   
@@ -59,7 +46,7 @@ public class ClientMain {
                 return;
             }
 
-            nodes.add(new ClientNodeService(host, port, debugFlag));
+            nodes.add(new ClientNodeService(host, port, DEBUG_FLAG));
         }
 
         // no valid nodes

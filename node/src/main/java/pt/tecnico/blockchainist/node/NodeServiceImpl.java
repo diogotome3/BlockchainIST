@@ -22,7 +22,7 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     public NodeServiceImpl(boolean debug) {
         if (debug) {
             NodeServiceImpl.debug = true;
-            System.out.println("Debug mode enabled");
+            System.err.println("Debug mode enabled");
         }
     }
 
@@ -47,7 +47,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
         } catch (IllegalArgumentException e) {
             System.err.println("Failed to create wallet: " + e.getMessage());
-
             // Send gRPC error to client
             responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
         }
@@ -68,7 +67,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             
         } catch (IllegalArgumentException e) {
             System.err.println("Failed to delete wallet: " + e.getMessage());
-
             // Send gRPC error to client
             responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
         }
@@ -93,7 +91,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
         } catch (IllegalArgumentException e) {
             System.err.println("Failed to transfer: " + e.getMessage());
-
             // Send gRPC error to client
             responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
         }
@@ -114,7 +111,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
         } catch (IllegalArgumentException e) {
             System.err.println("Failed to read balance: " + e.getMessage());
-
             // Send gRPC error to client
             responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
         }
@@ -122,8 +118,8 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
     @Override
     public void getBlockchainState(GetBlockchainStateRequest request, StreamObserver<GetBlockchainStateResponse> responseObserver) {
-        GetBlockchainStateResponse response = GetBlockchainStateResponse.newBuilder().addAllTransactions(nodeState.getBlockchainState()).build();
         debug("Blockchain state requested");
+        GetBlockchainStateResponse response = GetBlockchainStateResponse.newBuilder().addAllTransactions(nodeState.getBlockchainState()).build();
         responseObserver.onNext(response);
         responseObserver.onCompleted();
     }

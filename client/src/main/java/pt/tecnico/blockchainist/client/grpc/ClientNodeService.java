@@ -16,10 +16,6 @@ import pt.tecnico.blockchainist.contract.TransferResponse;
 
 public class ClientNodeService {
 
-    // public ClientNodeService(String host, int port, String organization) {
-    //     
-    // }
-
     private static boolean debug;
     private final ManagedChannel channel;
     final private NodeServiceGrpc.NodeServiceBlockingStub stub;
@@ -27,7 +23,7 @@ public class ClientNodeService {
     public ClientNodeService(String host, int port, boolean debug) {
         if (debug) {
             ClientNodeService.debug = true;
-            System.out.println("Debug mode enabled");
+            System.err.println("Debug mode enabled");
         }
         this.channel = ManagedChannelBuilder.forAddress(host, port).usePlaintext().build();
         this.stub = NodeServiceGrpc.newBlockingStub(channel);

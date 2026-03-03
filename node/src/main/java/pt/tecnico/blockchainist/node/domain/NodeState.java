@@ -25,7 +25,7 @@ public class NodeState {
         this.walletBalance = new HashMap<>();
         this.ledger = new ArrayList<>();
 
-        createWallet("BC", "bc");
+        walletUser.put("bc", "bc");
         walletBalance.put("bc", 1000L);
     }
 
@@ -74,11 +74,11 @@ public class NodeState {
         if(!walletUser.get(srcWalletId).equals(srcUserId)) {
             throw new IllegalArgumentException("User: " + srcUserId + " does not own source wallet: " + srcWalletId);
         }
-        if(walletBalance.get(srcWalletId) < amount) {
-            throw new IllegalArgumentException("Source wallet: " + srcWalletId + " balance is insufficient: " + walletBalance.get(srcWalletId));
-        }
         if(amount <= 0) {
             throw new IllegalArgumentException("Transfer amount must be positive: " + amount);
+        }
+        if(walletBalance.get(srcWalletId) < amount) {
+            throw new IllegalArgumentException("Source wallet: " + srcWalletId + " balance is insufficient: " + walletBalance.get(srcWalletId));
         }
 
         walletBalance.put(srcWalletId, walletBalance.get(srcWalletId) - amount);
@@ -94,7 +94,6 @@ public class NodeState {
         if(!walletUser.containsKey(walletId)) {
             throw new IllegalArgumentException("Wallet does not exist: " + walletId);
         }
-
         return walletBalance.get(walletId);
     }
 
