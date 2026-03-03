@@ -17,11 +17,11 @@ code dependency management, to ensure your code runs using the correct component
 ### Team Members
 
 
-| Number | Name              | User                             | Email                               |
-|--------|-------------------|----------------------------------|-------------------------------------|
-| 102993 | Diogo Tomé        | <https://github.com/diogotome3>  | <diogo.tome@tecnico.ulisboa.pt>     |
-| 109300 | Samuel Bernardes  | <https://github.com/samukab7>    |<samuel.bernardes@tecnico.ulisboa.pt>|
-| 33333  | Charlie Rules     | <https://github.com/CharlieUser> | <mailto:charlie@tecnico.ulisboa.pt> |
+| Number | Name              | User                                  | Email                               |
+|--------|-------------------|---------------------------------------|-------------------------------------|
+| 102993 | Diogo Tomé        | <https://github.com/diogotome3>       | <diogo.tome@tecnico.ulisboa.pt>     |
+| 109300 | Samuel Bernardes  | <https://github.com/samukab7>         |<samuel.bernardes@tecnico.ulisboa.pt>|
+|  99070 | Francisco Silva   | <https://github.com/franciscombsilva> | <francisco.silva@tecnico.ulisboa.pt>|
 
 ## Getting Started
 
