@@ -26,13 +26,14 @@ public class ClientMain {
         for (String arg : args) {
 
             String[] split = arg.split(":");
-            if (split.length != 2) {   
+            if (split.length != 3) {
                 System.err.println("Invalid argument: " + arg);
                 printUsage();
                 return;
             }
             String host = split[0];
             int port = -1;
+            String organization = split[2];
             try {
                 port = Integer.parseInt(split[1]);
             } catch (NumberFormatException e) {

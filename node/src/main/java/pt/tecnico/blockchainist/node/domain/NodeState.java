@@ -25,7 +25,7 @@ public class NodeState {
         this.walletBalance = new HashMap<>();
         this.ledger = new ArrayList<>();
 
-        walletUser.put("bc", "bc");
+        walletUser.put("bc", "BC");
         walletBalance.put("bc", 1000L);
     }
 
