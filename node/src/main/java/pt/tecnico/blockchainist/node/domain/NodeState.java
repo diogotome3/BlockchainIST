@@ -37,10 +37,6 @@ public class NodeState {
 
         walletUser.put(walletId, userId);
         walletBalance.put(walletId, 0L);
-
-        CreateWalletRequest request = CreateWalletRequest.newBuilder().setUserId(userId).setWalletId(walletId).build();
-        Transaction transaction = Transaction.newBuilder().setCreateWallet(request).build();
-        ledger.add(transaction);
     }
 
 
@@ -57,10 +53,6 @@ public class NodeState {
 
         walletUser.remove(walletId);
         walletBalance.remove(walletId);
-
-        DeleteWalletRequest request = DeleteWalletRequest.newBuilder().setUserId(userId).setWalletId(walletId).build();
-        Transaction transaction = Transaction.newBuilder().setDeleteWallet(request).build();
-        ledger.add(transaction);
     }
 
 
@@ -83,10 +75,6 @@ public class NodeState {
 
         walletBalance.put(srcWalletId, walletBalance.get(srcWalletId) - amount);
         walletBalance.put(dstWalletId, walletBalance.get(dstWalletId) + amount);
-
-        TransferRequest request = TransferRequest.newBuilder().setSrcUserId(srcUserId).setSrcWalletId(srcWalletId).setDstWalletId(dstWalletId).setValue(amount).build();
-        Transaction transaction = Transaction.newBuilder().setTransfer(request).build();
-        ledger.add(transaction);
     }
 
 
@@ -101,6 +89,47 @@ public class NodeState {
     public synchronized List<Transaction> getBlockchainState() { // Não é transação
         List<Transaction> ledgerCopy = new ArrayList<>(ledger);
         return ledgerCopy;
+    }
+
+    public synchronized void addTransactionToLedger(Transaction transaction) {
+        ledger.add(transaction);
+    }
+
+    // Validation methods (check if operation would succeed without executing)
+    public synchronized void validateCreateWallet(String userId, String walletId) {
+        if(walletUser.containsKey(walletId)) {
+            throw new IllegalArgumentException("Wallet already exists: " + walletId);
+        }
+    }
+
+    public synchronized void validateDeleteWallet(String userId, String walletId) {
+        if(!walletUser.containsKey(walletId)) {
+            throw new IllegalArgumentException("Wallet does not exist: " + walletId);
+        }
+        if(walletBalance.get(walletId) != 0L) {
+            throw new IllegalArgumentException("Wallet: " + walletId + " balance is not zero: " + walletBalance.get(walletId));
+        }
+        if(!walletUser.get(walletId).equals(userId)) {
+            throw new IllegalArgumentException("User " + userId + " does not own wallet " + walletId);
+        }
+    }
+
+    public synchronized void validateTransfer(String srcUserId, String srcWalletId, String dstWalletId, Long amount) {
+        if(!walletUser.containsKey(srcWalletId)) {
+            throw new IllegalArgumentException("Source wallet does not exist: " + srcWalletId);
+        }
+        if(!walletUser.containsKey(dstWalletId)) {
+            throw new IllegalArgumentException("Destination wallet does not exist: " + dstWalletId);
+        }
+        if(!walletUser.get(srcWalletId).equals(srcUserId)) {
+            throw new IllegalArgumentException("User: " + srcUserId + " does not own source wallet: " + srcWalletId);
+        }
+        if(amount <= 0) {
+            throw new IllegalArgumentException("Transfer amount must be positive: " + amount);
+        }
+        if(walletBalance.get(srcWalletId) < amount) {
+            throw new IllegalArgumentException("Source wallet: " + srcWalletId + " balance is insufficient: " + walletBalance.get(srcWalletId));
+        }
     }
 
 }

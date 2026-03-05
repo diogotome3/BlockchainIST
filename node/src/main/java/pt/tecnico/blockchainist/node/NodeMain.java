@@ -63,7 +63,7 @@ public class NodeMain {
         }
 
         // Create and start gRPC server
-        BindableService nodeService = new NodeServiceImpl(DEBUG_FLAG);
+        BindableService nodeService = new NodeServiceImpl(sequencerHost, sequencerPort, DEBUG_FLAG);
         Server server = ServerBuilder.forPort(port).addService(nodeService).build();
         try{
             server.start();
