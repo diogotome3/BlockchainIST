@@ -3,7 +3,23 @@ package pt.tecnico.blockchainist.node;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.stub.StreamObserver;
-import pt.tecnico.blockchainist.contract.*;
+import pt.tecnico.blockchainist.contract.CreateWalletRequest;
+import pt.tecnico.blockchainist.contract.CreateWalletResponse;
+import pt.tecnico.blockchainist.contract.DeleteWalletRequest;
+import pt.tecnico.blockchainist.contract.DeleteWalletResponse;
+import pt.tecnico.blockchainist.contract.GetBlockchainStateRequest;
+import pt.tecnico.blockchainist.contract.GetBlockchainStateResponse;
+import pt.tecnico.blockchainist.contract.NodeServiceGrpc;
+import pt.tecnico.blockchainist.contract.ReadBalanceRequest;
+import pt.tecnico.blockchainist.contract.ReadBalanceResponse;
+import pt.tecnico.blockchainist.contract.TransferRequest;
+import pt.tecnico.blockchainist.contract.TransferResponse;
+import pt.tecnico.blockchainist.contract.BroadcastRequest;
+import pt.tecnico.blockchainist.contract.BroadcastResponse;
+import pt.tecnico.blockchainist.contract.DeliverTransactionRequest;
+import pt.tecnico.blockchainist.contract.DeliverTransactionResponse;
+import pt.tecnico.blockchainist.contract.Transaction;
+import pt.tecnico.blockchainist.contract.SequencerServiceGrpc;
 import pt.tecnico.blockchainist.node.domain.NodeState;
 
 public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
@@ -62,10 +78,10 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             DeliverTransactionResponse deliverResponse = sequencerStub.deliverTransaction(deliverRequest);
             Transaction deliveredTransaction = deliverResponse.getTransaction();
 
+            nextSequenceToDeliver++;
+
             // Execute the delivered transaction
             executeTransaction(deliveredTransaction);
-
-            nextSequenceToDeliver++;
         }
     }
 
@@ -73,18 +89,34 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         debug("Executing transaction locally");
 
         if (transaction.hasCreateWallet()) {
-            CreateWalletRequest req = transaction.getCreateWallet();
-            nodeState.createWallet(req.getUserId(), req.getWalletId());
+            CreateWalletRequest request = transaction.getCreateWallet();
+            nodeState.addTransactionToLedger(transaction);
+            // Validate
+            synchronized (nodeState) {
+                nodeState.validateCreateWallet(request.getUserId(), request.getWalletId());
+            }
+            // Execute
+            nodeState.createWallet(request.getUserId(), request.getWalletId());
+
         } else if (transaction.hasDeleteWallet()) {
-            DeleteWalletRequest req = transaction.getDeleteWallet();
-            nodeState.deleteWallet(req.getUserId(), req.getWalletId());
+            DeleteWalletRequest request = transaction.getDeleteWallet();
+            nodeState.addTransactionToLedger(transaction);
+            synchronized (nodeState) {
+                nodeState.validateDeleteWallet(request.getUserId(), request.getWalletId());
+            }
+            nodeState.deleteWallet(request.getUserId(), request.getWalletId());
+
         } else if (transaction.hasTransfer()) {
-            TransferRequest req = transaction.getTransfer();
-            nodeState.transfer(req.getSrcUserId(), req.getSrcWalletId(),
-                             req.getDstWalletId(), req.getValue());
+            TransferRequest request = transaction.getTransfer();
+            nodeState.addTransactionToLedger(transaction);
+            synchronized (nodeState) {
+                nodeState.validateTransfer(request.getSrcUserId(), request.getSrcWalletId(),
+                        request.getDstWalletId(), request.getValue());
+            }
+            nodeState.transfer(request.getSrcUserId(), request.getSrcWalletId(),
+                             request.getDstWalletId(), request.getValue());
         }
 
-        nodeState.addTransactionToLedger(transaction);
     }
 
     @Override
@@ -92,11 +124,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         debug("Create wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
 
         try {
-            // Validate first (will throw exception if invalid)
-            synchronized (nodeState) {
-                nodeState.validateCreateWallet(request.getUserId(), request.getWalletId());
-            }
-
             // Build transaction
             Transaction transaction = Transaction.newBuilder()
                     .setCreateWallet(request)
@@ -123,10 +150,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         debug("Delete wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
 
         try {
-            synchronized (nodeState) {
-                nodeState.validateDeleteWallet(request.getUserId(), request.getWalletId());
-            }
-
             Transaction transaction = Transaction.newBuilder()
                     .setDeleteWallet(request)
                     .build();
@@ -152,11 +175,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
 
         try {
-            synchronized (nodeState) {
-                nodeState.validateTransfer(request.getSrcUserId(), request.getSrcWalletId(),
-                        request.getDstWalletId(), request.getValue());
-            }
-
             Transaction transaction = Transaction.newBuilder()
                     .setTransfer(request)
                     .build();

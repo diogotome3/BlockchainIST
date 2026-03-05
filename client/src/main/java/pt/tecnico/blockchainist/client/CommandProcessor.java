@@ -211,7 +211,7 @@ public class CommandProcessor {
         }
     }
 
-    private void pause(String[] split) {
+    private void pause(String[] split) { 
         this.checkPauseArgs(split);
 
         Integer time;
