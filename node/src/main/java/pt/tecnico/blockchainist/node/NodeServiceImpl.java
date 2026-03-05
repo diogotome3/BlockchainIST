@@ -1,7 +1,5 @@
 package pt.tecnico.blockchainist.node;
 
-import io.grpc.ManagedChannel;
-import io.grpc.ManagedChannelBuilder;
 import io.grpc.stub.StreamObserver;
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
 import pt.tecnico.blockchainist.contract.CreateWalletResponse;
@@ -12,40 +10,27 @@ import pt.tecnico.blockchainist.contract.GetBlockchainStateResponse;
 import pt.tecnico.blockchainist.contract.NodeServiceGrpc;
 import pt.tecnico.blockchainist.contract.ReadBalanceRequest;
 import pt.tecnico.blockchainist.contract.ReadBalanceResponse;
+import pt.tecnico.blockchainist.contract.Transaction;
 import pt.tecnico.blockchainist.contract.TransferRequest;
 import pt.tecnico.blockchainist.contract.TransferResponse;
-import pt.tecnico.blockchainist.contract.BroadcastRequest;
-import pt.tecnico.blockchainist.contract.BroadcastResponse;
-import pt.tecnico.blockchainist.contract.DeliverTransactionRequest;
-import pt.tecnico.blockchainist.contract.DeliverTransactionResponse;
-import pt.tecnico.blockchainist.contract.Transaction;
-import pt.tecnico.blockchainist.contract.SequencerServiceGrpc;
 import pt.tecnico.blockchainist.node.domain.NodeState;
+import pt.tecnico.grpc.NodeSequencerService;
 
 public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
-    private NodeState nodeState = new NodeState();
+    private final NodeState nodeState = new NodeState();
     private static boolean debug;
+    // Sequencer service
+    private final NodeSequencerService sequencerService;
 
-    // Sequencer connection
-    private final ManagedChannel sequencerChannel;
-    private final SequencerServiceGrpc.SequencerServiceBlockingStub sequencerStub;
     private int nextSequenceToDeliver = 1;
 
-    public NodeServiceImpl(String sequencerHost, int sequencerPort, boolean debug) {
+    public NodeServiceImpl(NodeSequencerService sequencerService, boolean debug) {
+        this.sequencerService = sequencerService;
         if (debug) {
             NodeServiceImpl.debug = true;
             System.err.println("Debug mode enabled");
         }
-
-        // Connect to sequencer
-        this.sequencerChannel = ManagedChannelBuilder
-                .forAddress(sequencerHost, sequencerPort)
-                .usePlaintext()
-                .build();
-        this.sequencerStub = SequencerServiceGrpc.newBlockingStub(sequencerChannel);
-
-        debug("Connected to sequencer at " + sequencerHost + ":" + sequencerPort);
     }
 
     /** Helper method to print debug messages. */
@@ -57,27 +42,14 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     private synchronized void broadcastAndWaitForDelivery(Transaction transaction) {
         debug("Broadcasting transaction to sequencer");
 
-        // Send transaction to sequencer
-        BroadcastRequest broadcastRequest = BroadcastRequest.newBuilder()
-                .setTransaction(transaction)
-                .build();
-
-        BroadcastResponse broadcastResponse = sequencerStub.broadcast(broadcastRequest);
-        int assignedSequence = broadcastResponse.getSequenceNumber();
-
+        int assignedSequence = sequencerService.broadcast(transaction);
         debug("Transaction assigned sequence number: " + assignedSequence);
 
         // Deliver all transactions up to and including this one
         while (nextSequenceToDeliver <= assignedSequence) {
             debug("Delivering transaction with sequence number: " + nextSequenceToDeliver);
 
-            DeliverTransactionRequest deliverRequest = DeliverTransactionRequest.newBuilder()
-                    .setSequenceNumber(nextSequenceToDeliver)
-                    .build();
-
-            DeliverTransactionResponse deliverResponse = sequencerStub.deliverTransaction(deliverRequest);
-            Transaction deliveredTransaction = deliverResponse.getTransaction();
-
+            Transaction deliveredTransaction = sequencerService.deliverTransaction(nextSequenceToDeliver);
             nextSequenceToDeliver++;
 
             // Execute the delivered transaction
@@ -88,9 +60,10 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     private void executeTransaction(Transaction transaction) {
         debug("Executing transaction locally");
 
+        nodeState.addTransactionToLedger(transaction);
+
         if (transaction.hasCreateWallet()) {
             CreateWalletRequest request = transaction.getCreateWallet();
-            nodeState.addTransactionToLedger(transaction);
             // Validate
             synchronized (nodeState) {
                 nodeState.validateCreateWallet(request.getUserId(), request.getWalletId());
@@ -100,7 +73,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
         } else if (transaction.hasDeleteWallet()) {
             DeleteWalletRequest request = transaction.getDeleteWallet();
-            nodeState.addTransactionToLedger(transaction);
             synchronized (nodeState) {
                 nodeState.validateDeleteWallet(request.getUserId(), request.getWalletId());
             }
@@ -108,15 +80,11 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
         } else if (transaction.hasTransfer()) {
             TransferRequest request = transaction.getTransfer();
-            nodeState.addTransactionToLedger(transaction);
             synchronized (nodeState) {
-                nodeState.validateTransfer(request.getSrcUserId(), request.getSrcWalletId(),
-                        request.getDstWalletId(), request.getValue());
+                nodeState.validateTransfer(request.getSrcUserId(), request.getSrcWalletId(), request.getDstWalletId(), request.getValue());
             }
-            nodeState.transfer(request.getSrcUserId(), request.getSrcWalletId(),
-                             request.getDstWalletId(), request.getValue());
+            nodeState.transfer(request.getSrcUserId(), request.getSrcWalletId(), request.getDstWalletId(), request.getValue());
         }
-
     }
 
     @Override
@@ -125,9 +93,7 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
         try {
             // Build transaction
-            Transaction transaction = Transaction.newBuilder()
-                    .setCreateWallet(request)
-                    .build();
+            Transaction transaction = Transaction.newBuilder().setCreateWallet(request).build();
 
             // Send to sequencer and wait for delivery
             broadcastAndWaitForDelivery(transaction);
@@ -150,10 +116,10 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         debug("Delete wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
 
         try {
-            Transaction transaction = Transaction.newBuilder()
-                    .setDeleteWallet(request)
-                    .build();
+            // Build transaction
+            Transaction transaction = Transaction.newBuilder().setDeleteWallet(request).build();
 
+            // Send to sequencer and wait for delivery
             broadcastAndWaitForDelivery(transaction);
 
             DeleteWalletResponse response = DeleteWalletResponse.newBuilder().build();
@@ -175,10 +141,10 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
 
         try {
-            Transaction transaction = Transaction.newBuilder()
-                    .setTransfer(request)
-                    .build();
+            // Build transaction
+            Transaction transaction = Transaction.newBuilder().setTransfer(request).build();
 
+            // Send to sequencer and wait for delivery
             broadcastAndWaitForDelivery(transaction);
 
             TransferResponse response = TransferResponse.newBuilder().build();

@@ -3,6 +3,7 @@ package pt.tecnico.blockchainist.node;
 import io.grpc.BindableService;
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
+import pt.tecnico.grpc.NodeSequencerService;
 
 public class NodeMain {
 
@@ -41,7 +42,6 @@ public class NodeMain {
         }
         organization = args[1];
 
-        // Sequencer que ainda não existe:
         String[] split = args[2].split(":");
         if (split.length != 2) {
             System.err.println("Invalid sequencer address (" + args[2] + ")");
@@ -62,9 +62,15 @@ public class NodeMain {
             return;
         }
 
-        // Create and start gRPC server
-        BindableService nodeService = new NodeServiceImpl(sequencerHost, sequencerPort, DEBUG_FLAG);
+        // Create connection to Sequencer
+        NodeSequencerService sequencerService = new NodeSequencerService(sequencerHost, sequencerPort, DEBUG_FLAG);
+
+        // Pass sequencerService inside of NodeServiceImpl
+        BindableService nodeService = new NodeServiceImpl(sequencerService, DEBUG_FLAG);
+        
+        // Start gRPC node server
         Server server = ServerBuilder.forPort(port).addService(nodeService).build();
+
         try{
             server.start();
             System.out.println("Node server started, listening on port " + port);
