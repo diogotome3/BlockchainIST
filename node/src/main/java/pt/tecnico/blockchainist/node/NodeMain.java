@@ -7,8 +7,6 @@ import pt.tecnico.blockchainist.node.grpc.NodeSequencerService;
 
 public class NodeMain {
 
-    /** Set flag to true to print debug messages. 
-	 * The flag can be set using the -Ddebug command line option. */
 	private static final boolean DEBUG_FLAG = (System.getProperty("debug") != null);
 
     public static void main(String[] args) {

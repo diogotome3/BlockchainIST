@@ -60,12 +60,10 @@ public class SequencerServiceImpl extends SequencerServiceGrpc.SequencerServiceI
             return;
         }
 
-        // Get transaction
         Transaction transaction = sequencerState.getTransaction(sequenceNumber);
 
         debug("Delivering transaction with sequence number: " + sequenceNumber);
 
-        // Send response with transaction
         DeliverTransactionResponse response = DeliverTransactionResponse.newBuilder()
                 .setTransaction(transaction)
                 .build();
