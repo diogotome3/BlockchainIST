@@ -3,7 +3,7 @@ package pt.tecnico.blockchainist.node;
 import io.grpc.BindableService;
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
-import pt.tecnico.grpc.NodeSequencerService;
+import pt.tecnico.blockchainist.node.grpc.NodeSequencerService;
 
 public class NodeMain {
 

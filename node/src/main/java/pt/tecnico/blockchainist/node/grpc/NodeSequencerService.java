@@ -1,4 +1,4 @@
-package pt.tecnico.grpc;
+package pt.tecnico.blockchainist.node.grpc;
 
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;

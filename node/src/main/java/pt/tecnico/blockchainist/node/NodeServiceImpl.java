@@ -1,5 +1,7 @@
 package pt.tecnico.blockchainist.node;
 
+import java.util.regex.Pattern;
+
 import io.grpc.stub.StreamObserver;
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
 import pt.tecnico.blockchainist.contract.CreateWalletResponse;
@@ -14,13 +16,14 @@ import pt.tecnico.blockchainist.contract.Transaction;
 import pt.tecnico.blockchainist.contract.TransferRequest;
 import pt.tecnico.blockchainist.contract.TransferResponse;
 import pt.tecnico.blockchainist.node.domain.NodeState;
-import pt.tecnico.grpc.NodeSequencerService;
+import pt.tecnico.blockchainist.node.grpc.NodeSequencerService;
 
 public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
-    private final NodeState nodeState = new NodeState();
+    private static final Pattern ID_PATTERN = Pattern.compile("^[a-zA-Z0-9]+$");
+
     private static boolean debug;
-    // Sequencer service
+    private final NodeState nodeState = new NodeState();
     private final NodeSequencerService sequencerService;
 
     private int nextSequenceToDeliver = 1;
@@ -33,70 +36,52 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
     }
 
-    /** Helper method to print debug messages. */
+    // Helper method to print debug messages
     private static void debug(String debugMessage) {
         if (debug)
             System.err.println(debugMessage);
     }
 
-    private synchronized void broadcastAndWaitForDelivery(Transaction transaction) {
-        debug("Broadcasting transaction to sequencer");
+    // Validates that an ID is non-empty and contains only alphanumeric characters
+    private static void validateId(String id, String fieldName) {
+        if (id == null || id.isEmpty()) {
+            throw new IllegalArgumentException(fieldName + " cannot be empty");
+        }
+        if (!ID_PATTERN.matcher(id).matches()) {
+            throw new IllegalArgumentException(fieldName + " must be alphanumeric, got: \"" + id + "\"");
+        }
+    }
 
+    private synchronized void orderAndExecute(Transaction transaction) {
         int assignedSequence = sequencerService.broadcast(transaction);
         debug("Transaction assigned sequence number: " + assignedSequence);
 
-        // Deliver all transactions up to and including this one
+        // Receive all transactions up to and including this one
         while (nextSequenceToDeliver <= assignedSequence) {
-            debug("Delivering transaction with sequence number: " + nextSequenceToDeliver);
-
             Transaction deliveredTransaction = sequencerService.deliverTransaction(nextSequenceToDeliver);
             nextSequenceToDeliver++;
 
             // Execute the delivered transaction
-            executeTransaction(deliveredTransaction);
+            debug("Executing transaction locally");
+            nodeState.executeTransaction(deliveredTransaction);
         }
     }
 
-    private void executeTransaction(Transaction transaction) {
-        debug("Executing transaction locally");
-
-        nodeState.addTransactionToLedger(transaction);
-
-        if (transaction.hasCreateWallet()) {
-            CreateWalletRequest request = transaction.getCreateWallet();
-            // Validate
-            synchronized (nodeState) {
-                nodeState.validateCreateWallet(request.getUserId(), request.getWalletId());
-            }
-            // Execute
-            nodeState.createWallet(request.getUserId(), request.getWalletId());
-
-        } else if (transaction.hasDeleteWallet()) {
-            DeleteWalletRequest request = transaction.getDeleteWallet();
-            synchronized (nodeState) {
-                nodeState.validateDeleteWallet(request.getUserId(), request.getWalletId());
-            }
-            nodeState.deleteWallet(request.getUserId(), request.getWalletId());
-
-        } else if (transaction.hasTransfer()) {
-            TransferRequest request = transaction.getTransfer();
-            synchronized (nodeState) {
-                nodeState.validateTransfer(request.getSrcUserId(), request.getSrcWalletId(), request.getDstWalletId(), request.getValue());
-            }
-            nodeState.transfer(request.getSrcUserId(), request.getSrcWalletId(), request.getDstWalletId(), request.getValue());
-        }
-    }
 
     @Override
     public void createWallet(CreateWalletRequest request, StreamObserver<CreateWalletResponse> responseObserver) {
         debug("Create wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
 
         try {
+            // Validate inputs
+            validateId(request.getUserId(), "User ID");
+            validateId(request.getWalletId(), "Wallet ID");
+
             // Build transaction
             Transaction transaction = Transaction.newBuilder().setCreateWallet(request).build();
 
             // Send to sequencer and wait for delivery
-            broadcastAndWaitForDelivery(transaction);
+            orderAndExecute(transaction);
 
             CreateWalletResponse response = CreateWalletResponse.newBuilder().build();
             responseObserver.onNext(response);
@@ -116,11 +101,15 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         debug("Delete wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
 
         try {
+            // Validate inputs
+            validateId(request.getUserId(), "User ID");
+            validateId(request.getWalletId(), "Wallet ID");
+
             // Build transaction
             Transaction transaction = Transaction.newBuilder().setDeleteWallet(request).build();
 
             // Send to sequencer and wait for delivery
-            broadcastAndWaitForDelivery(transaction);
+            orderAndExecute(transaction);
 
             DeleteWalletResponse response = DeleteWalletResponse.newBuilder().build();
             responseObserver.onNext(response);
@@ -141,11 +130,19 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
 
         try {
+            // Validate inputs
+            validateId(request.getSrcUserId(), "Source User ID");
+            validateId(request.getSrcWalletId(), "Source Wallet ID");
+            validateId(request.getDstWalletId(), "Destination Wallet ID");
+            if (request.getValue() <= 0) {
+                throw new IllegalArgumentException("Transfer amount must be positive: " + request.getValue());
+            }
+
             // Build transaction
             Transaction transaction = Transaction.newBuilder().setTransfer(request).build();
 
             // Send to sequencer and wait for delivery
-            broadcastAndWaitForDelivery(transaction);
+            orderAndExecute(transaction);
 
             TransferResponse response = TransferResponse.newBuilder().build();
             responseObserver.onNext(response);
@@ -166,6 +163,9 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         Long balance = 0L;
 
         try {
+            // Validate inputs
+            validateId(request.getWalletId(), "Wallet ID");
+
             balance = nodeState.readBalance(request.getWalletId());
 
             ReadBalanceResponse response = ReadBalanceResponse.newBuilder().setBalance(balance).build();

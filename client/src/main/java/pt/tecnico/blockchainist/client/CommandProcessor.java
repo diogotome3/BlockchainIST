@@ -125,7 +125,7 @@ public class CommandProcessor {
             System.out.println("OK " + commandNumber);
             System.out.print(response.toString());
         } catch (StatusRuntimeException e) {
-            System.err.println("ERRO: " + e.getStatus().getDescription() + " " + commandNumber);
+            System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
         }
     }
 
@@ -146,7 +146,7 @@ public class CommandProcessor {
             System.out.print(response.toString());
 
         } catch (StatusRuntimeException e) {
-            System.err.println("ERRO: " + e.getStatus().getDescription() + " " + commandNumber);
+            System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
         }
     }
 
@@ -166,7 +166,7 @@ public class CommandProcessor {
             System.out.println(response.getBalance());
 
         } catch (StatusRuntimeException e) {
-            System.err.println("ERRO: " + e.getStatus().getDescription() + " " + commandNumber);
+            System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
         }
     }
 
@@ -189,7 +189,7 @@ public class CommandProcessor {
             System.out.print(response.toString());
 
         } catch (StatusRuntimeException e) {
-            System.err.println("ERRO: " + e.getStatus().getDescription() + " " + commandNumber);
+            System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
         }
     }
 
@@ -207,7 +207,7 @@ public class CommandProcessor {
             System.out.print(response.toString());
 
         } catch (StatusRuntimeException e) {
-            System.err.println("ERRO: " + e.getStatus().getDescription() + " " + commandNumber);
+            System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
         }
     }
 

@@ -7,15 +7,13 @@ import pt.tecnico.blockchainist.contract.DeliverTransactionRequest;
 import pt.tecnico.blockchainist.contract.DeliverTransactionResponse;
 import pt.tecnico.blockchainist.contract.SequencerServiceGrpc;
 import pt.tecnico.blockchainist.contract.Transaction;
+import pt.tecnico.blockchainist.sequencer.domain.SequencerState;
 
-import java.util.ArrayList;
-import java.util.List;
 
 public class SequencerServiceImpl extends SequencerServiceGrpc.SequencerServiceImplBase {
 
     private static boolean debug;
-    private final List<Transaction> transactions = new ArrayList<>();
-    private int nextSequenceNumber = 1;
+    private final SequencerState sequencerState = new SequencerState();
 
     public SequencerServiceImpl(boolean debug) {
         if (debug) {
@@ -35,12 +33,7 @@ public class SequencerServiceImpl extends SequencerServiceGrpc.SequencerServiceI
 
         debug("Broadcast received: transaction");
 
-        // Add transaction to the list
-        transactions.add(transaction);
-
-        // Assign sequence number
-        int sequenceNumber = nextSequenceNumber++;
-
+        int sequenceNumber = sequencerState.broadcast(transaction);
         debug("Transaction assigned sequence number: " + sequenceNumber);
 
         // Send response with sequence number
@@ -58,8 +51,8 @@ public class SequencerServiceImpl extends SequencerServiceGrpc.SequencerServiceI
 
         debug("DeliverTransaction requested: sequence number " + sequenceNumber);
 
-        // Check if sequence number is valid (1-indexed)
-        if (sequenceNumber < 1 || sequenceNumber > transactions.size()) {
+        // Check if sequence number is valid
+        if (sequenceNumber < 1 || sequenceNumber > sequencerState.getTransactionCount()) {
             debug("Invalid sequence number: " + sequenceNumber);
             responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT
                     .withDescription("Invalid sequence number: " + sequenceNumber)
@@ -67,8 +60,8 @@ public class SequencerServiceImpl extends SequencerServiceGrpc.SequencerServiceI
             return;
         }
 
-        // Get transaction (convert to 0-indexed)
-        Transaction transaction = transactions.get(sequenceNumber - 1);
+        // Get transaction
+        Transaction transaction = sequencerState.getTransaction(sequenceNumber);
 
         debug("Delivering transaction with sequence number: " + sequenceNumber);
 

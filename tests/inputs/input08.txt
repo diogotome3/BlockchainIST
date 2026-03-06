@@ -1,0 +1,10 @@
+C Alice cA 0 0
+T BC c cA 10 0 0
+T BC bc c 10 0 0
+T Bob bc cA 10 0 0
+T BC bc cA 10 0 0
+S cA 0 0
+S bc 0 0
+T Alice cA bc 10 0 0
+E Alice cA 0 0
+X
