@@ -2,30 +2,91 @@ package pt.tecnico.blockchainist.sequencer.domain;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+
 import pt.tecnico.blockchainist.contract.Transaction;
+import pt.tecnico.blockchainist.contract.Block;
 
 public class SequencerState {
 
-    private final List<Transaction> transactions = new ArrayList<>();
-    private int nextSequenceNumber = 1;
+    private List<Block> blocks = new ArrayList<>();
+    private List<Transaction> pendingTransactions = new ArrayList<>();
 
-    // Adds a transaction to the sequencer and returns its assigned sequence number
-    public synchronized int broadcast(Transaction transaction) {
-        transactions.add(transaction);
-        int sequenceNumber = nextSequenceNumber++;
-        return sequenceNumber;
+    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "sequencer-timer");
+        t.setDaemon(true);
+        return t;
+    });
+    private ScheduledFuture<?> timeoutFuture = null;
+
+    private int maxBlockSize;
+    private int blockTimeout;
+
+    public SequencerState(int maxBlockSize, int blockTimeout) {
+        this.maxBlockSize = maxBlockSize;
+        this.blockTimeout = blockTimeout;
     }
 
-    // Returns the transaction with the given sequence number
-    public synchronized Transaction getTransaction(int seqNum) {
-        if (seqNum < 1 || seqNum > transactions.size()) {
-            throw new IllegalArgumentException("Invalid sequence number: " + seqNum);
+    public synchronized void broadcast(Transaction transaction) {
+        pendingTransactions.add(transaction);
+        if (pendingTransactions.size() == 1) {
+            // start timeout when the first transaction for a new block arrives
+            scheduleTimeout();
         }
-        return transactions.get(seqNum - 1);
+        if (pendingTransactions.size() >= maxBlockSize) {
+            cancelTimeout();
+            closeBlock();
+        }
     }
 
-    public synchronized int getTransactionCount() {
-        return transactions.size();
+    public synchronized void closeBlock() {
+        int blockNumber = blocks.size() + 1;
+        Block block = Block.newBuilder()
+                .setBlockNumber(blockNumber)
+                .addAllTransactions(pendingTransactions)
+                .build();
+        blocks.add(block);
+        pendingTransactions.clear();
+        notifyAll();
     }
-    
+
+    public synchronized Block deliverBlock(int blockNum) {
+        while (blockNum > blocks.size()) {
+            try {
+                wait();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException("Thread interrupted while waiting for block to be closed", e);
+            }
+        }
+        return blocks.get(blockNum - 1);
+    }
+
+    private synchronized void scheduleTimeout() {
+        cancelTimeout();
+        timeoutFuture = scheduler.schedule(() -> {
+            try {
+                closeBlock();
+            } catch (Throwable t) {
+                System.err.println("Sequencer timer task failed: " + t.getMessage());
+                t.printStackTrace(System.err);
+            }
+        }, blockTimeout, TimeUnit.SECONDS);
+    }
+
+    private synchronized void cancelTimeout() {
+        if (timeoutFuture != null && !timeoutFuture.isDone()) {
+            timeoutFuture.cancel(false);
+        }
+        timeoutFuture = null;
+    }
+
+
+    public void shutdownScheduler() {
+        cancelTimeout();
+        scheduler.shutdownNow();
+    }
 }

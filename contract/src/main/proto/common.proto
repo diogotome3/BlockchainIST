@@ -25,9 +25,15 @@ message TransferRequest {
 }
 
 message Transaction {
+  string transaction_id = 1;
   oneof operation {
-    CreateWalletRequest create_wallet = 1;
-    DeleteWalletRequest delete_wallet = 2;
-    TransferRequest transfer = 3;
+    CreateWalletRequest create_wallet = 2;
+    DeleteWalletRequest delete_wallet = 3;
+    TransferRequest transfer = 4;
   }
+}
+
+message Block {
+  int32 block_number = 1;
+  repeated Transaction transactions = 2;
 }

@@ -4,10 +4,12 @@ import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import pt.tecnico.blockchainist.contract.BroadcastRequest;
 import pt.tecnico.blockchainist.contract.BroadcastResponse;
-import pt.tecnico.blockchainist.contract.DeliverTransactionRequest;
-import pt.tecnico.blockchainist.contract.DeliverTransactionResponse;
 import pt.tecnico.blockchainist.contract.SequencerServiceGrpc;
 import pt.tecnico.blockchainist.contract.Transaction;
+import pt.tecnico.blockchainist.contract.Block;
+import pt.tecnico.blockchainist.contract.DeliverBlockRequest;
+import pt.tecnico.blockchainist.contract.DeliverBlockResponse;
+import pt.tecnico.blockchainist.node.domain.NodeState;
 
 public class NodeSequencerService {
 
@@ -15,7 +17,8 @@ public class NodeSequencerService {
     private final ManagedChannel channel;
     private final SequencerServiceGrpc.SequencerServiceBlockingStub stub;
 
-    public NodeSequencerService(String host, int port, boolean debug) {
+
+    public NodeSequencerService(String host, int port, NodeState nodeState, boolean debug) {
         if (debug) {
             NodeSequencerService.debug = true;
             System.err.println("Debug mode enabled");
@@ -30,27 +33,32 @@ public class NodeSequencerService {
             System.err.println(debugMessage);   
     }
 
-    public int broadcast(Transaction transaction) {
+    // Não está a receber a resposta do sequenciador, é preciso?
+    public void broadcast(Transaction transaction) {
         debug("Broadcasting transaction to sequencer...");
         BroadcastRequest request = BroadcastRequest.newBuilder()
                 .setTransaction(transaction)
                 .build();
         
-        BroadcastResponse response = stub.broadcast(request);
-        return response.getSequenceNumber();
+        stub.broadcast(request);
+        debug("Transaction broadcasted to sequencer");
     }
 
-    public Transaction deliverTransaction(int sequenceNumber) {
-        debug("Requesting delivery of sequence number: " + sequenceNumber);
-        DeliverTransactionRequest request = DeliverTransactionRequest.newBuilder()
-                .setSequenceNumber(sequenceNumber)
+
+    public Block requestBlock(int blockNumber) {
+        debug("Requesting delivery of block number: " + blockNumber);
+        DeliverBlockRequest request = DeliverBlockRequest.newBuilder()
+                .setBlockNumber(blockNumber)
                 .build();
         
-        DeliverTransactionResponse response = stub.deliverTransaction(request);
-        return response.getTransaction();
+        DeliverBlockResponse response = stub.deliverBlock(request);
+        return response.getBlock();
     }
+
 
     public void shutdown() {
         channel.shutdown();
     }
+
+
 }

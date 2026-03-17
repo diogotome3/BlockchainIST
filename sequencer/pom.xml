@@ -73,6 +73,8 @@
 					<mainClass>${mainclass}</mainClass>
 					<arguments>
 						<argument>${sequencer.port}</argument>
+						<argument>${sequencer.maxBlockSize}</argument>
+						<argument>${sequencer.blockTimeout}</argument>
 					</arguments>
 					<!-- for the debug flag -->
 					<systemProperties>

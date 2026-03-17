@@ -26,7 +26,7 @@ message TransferResponse {}
 message GetBlockchainStateRequest {}
 
 message GetBlockchainStateResponse {
-  repeated Transaction transactions = 1;
+  repeated Block blocks = 1;
 }
 
 service NodeService {

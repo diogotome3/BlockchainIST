@@ -1,9 +1,12 @@
 package pt.tecnico.blockchainist.node;
 
+import java.util.concurrent.TimeUnit;
+
 import io.grpc.BindableService;
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
 import pt.tecnico.blockchainist.node.grpc.NodeSequencerService;
+import pt.tecnico.blockchainist.node.domain.NodeState;
 
 public class NodeMain {
 
@@ -60,14 +63,41 @@ public class NodeMain {
             return;
         }
 
+        // Create NodeState
+        NodeState nodeState = new NodeState();
+        
         // Create connection to Sequencer
-        NodeSequencerService sequencerService = new NodeSequencerService(sequencerHost, sequencerPort, DEBUG_FLAG);
+        NodeSequencerService sequencerService = new NodeSequencerService(sequencerHost, sequencerPort, nodeState, DEBUG_FLAG);
 
         // Pass sequencerService inside of NodeServiceImpl
-        BindableService nodeService = new NodeServiceImpl(sequencerService, DEBUG_FLAG);
+        BindableService nodeService = new NodeServiceImpl(sequencerService, nodeState, DEBUG_FLAG);
         
         // Start gRPC node server
         Server server = ServerBuilder.forPort(port).addService(nodeService).build();
+
+        final boolean[] shutdownDone = { false };
+
+        Runnable shutdownAction = () -> {
+            synchronized (shutdownDone) {
+                if (shutdownDone[0]) {
+                    return;
+                }
+                shutdownDone[0] = true;
+            }
+            server.shutdown();
+            try {
+                if (!server.awaitTermination(5, TimeUnit.SECONDS)) {
+                    server.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                server.shutdownNow();
+            } finally {
+                sequencerService.shutdown();
+            }
+        };
+
+        Runtime.getRuntime().addShutdownHook(new Thread(shutdownAction, "node-shutdown-hook"));
 
         try{
             server.start();
