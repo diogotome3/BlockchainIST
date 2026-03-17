@@ -2,6 +2,8 @@ package pt.tecnico.blockchainist.client.grpc;
 
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
+import io.grpc.Metadata;
+import io.grpc.stub.MetadataUtils;
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
 import pt.tecnico.blockchainist.contract.CreateWalletResponse;
 import pt.tecnico.blockchainist.contract.DeleteWalletRequest;
@@ -35,29 +37,39 @@ public class ClientNodeService {
 			System.err.println(debugMessage);   
 	}
 
+    // Metadata key for delay
+    private static final Metadata.Key<String> DELAY_SECONDS_KEY = Metadata.Key.of("delay-seconds", Metadata.ASCII_STRING_MARSHALLER);
+
+    // Each call gets a new stub wrapper so different calls can have different delays
+    private NodeServiceGrpc.NodeServiceBlockingStub stubWithDelay(int delaySeconds) {
+        Metadata metadata = new Metadata();
+        metadata.put(DELAY_SECONDS_KEY, String.valueOf(delaySeconds));
+        return stub.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(metadata));
+    }
+
     public CreateWalletResponse createWallet(String userId, String walletId, int nodeDelay) {
         debug("Create wallet requested: userId=" + userId + ", walletId=" + walletId);
         CreateWalletRequest request = CreateWalletRequest.newBuilder().setUserId(userId).setWalletId(walletId).build();
-        return stub.createWallet(request);
+        return stubWithDelay(nodeDelay).createWallet(request);
     }
 
     public DeleteWalletResponse deleteWallet(String userId, String walletId, int nodeDelay) {
         debug("Delete wallet requested: userId=" + userId + ", walletId=" + walletId);
         DeleteWalletRequest request = DeleteWalletRequest.newBuilder().setUserId(userId).setWalletId(walletId).build();
-        return stub.deleteWallet(request);
+        return stubWithDelay(nodeDelay).deleteWallet(request);
     }
 
     public TransferResponse transfer(String srcUserId, String srcWalletId, String dstWalletId, long amount, int nodeDelay) {
         debug("Transfer requested: srcUserId=" + srcUserId + ", srcWalletId=" + srcWalletId + ", dstWalletId=" + dstWalletId + ", amount=" + amount);
         TransferRequest request = TransferRequest.newBuilder().setSrcUserId(srcUserId).setSrcWalletId(srcWalletId)
         .setDstWalletId(dstWalletId).setValue(amount).build();
-        return stub.transfer(request);
+        return stubWithDelay(nodeDelay).transfer(request);
     }
 
     public ReadBalanceResponse readBalance(String walletId, int nodeDelay) {
         debug("Read balance requested: walletId=" + walletId);
         ReadBalanceRequest request = ReadBalanceRequest.newBuilder().setWalletId(walletId).build();
-        return stub.readBalance(request);
+        return stubWithDelay(nodeDelay).readBalance(request);
     }
 
     public GetBlockchainStateResponse getBlockchainState() {

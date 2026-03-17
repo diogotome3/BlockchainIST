@@ -1,11 +1,12 @@
 package pt.tecnico.blockchainist.node;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import java.util.HashMap;
 
 import io.grpc.stub.StreamObserver;
+import pt.tecnico.blockchainist.contract.Block;
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
 import pt.tecnico.blockchainist.contract.CreateWalletResponse;
 import pt.tecnico.blockchainist.contract.DeleteWalletRequest;
@@ -20,7 +21,6 @@ import pt.tecnico.blockchainist.contract.TransferRequest;
 import pt.tecnico.blockchainist.contract.TransferResponse;
 import pt.tecnico.blockchainist.node.domain.NodeState;
 import pt.tecnico.blockchainist.node.grpc.NodeSequencerService;
-import pt.tecnico.blockchainist.contract.Block;
 
 public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
@@ -54,7 +54,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         if (debug)
             System.err.println(debugMessage);
     }
-
     
     private static void validateId(String id, String fieldName) {
         if (id == null || id.isEmpty()) {
@@ -65,12 +64,27 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
     }
 
+    // Reads the delay from gRPC context and sleeps before processing the request
+    private void applyDelay() {
+        Integer delaySec = DelayInterceptor.DELAY_CONTEXT_KEY.get();
+        if (delaySec != null && delaySec > 0) {
+            debug("Applying delay of " + delaySec + " seconds");
+            try {
+                Thread.sleep(delaySec * 1000L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                debug("Delay interrupted");
+            }
+        }
+    }
 
     @Override
     public void createWallet(CreateWalletRequest request, StreamObserver<CreateWalletResponse> responseObserver) {
         debug("Create wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
 
-         // Validate inputs
+        applyDelay();
+
+        // Validate inputs
         validateId(request.getUserId(), "User ID");
         validateId(request.getWalletId(), "Wallet ID");
 
@@ -87,7 +101,9 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     public void deleteWallet(DeleteWalletRequest request, StreamObserver<DeleteWalletResponse> responseObserver) {
         debug("Delete wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
 
-         // Validate inputs
+        applyDelay();
+        
+        // Validate inputs
         validateId(request.getUserId(), "User ID");
         validateId(request.getWalletId(), "Wallet ID");
 
@@ -104,6 +120,8 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     public void transfer(TransferRequest request, StreamObserver<TransferResponse> responseObserver) {
         debug("Transfer requested: srcUserId=" + request.getSrcUserId() + ", srcWalletId=" + request.getSrcWalletId()
         + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
+
+        applyDelay();
 
         // Validate inputs
         validateId(request.getSrcUserId(), "Source User ID");
@@ -128,6 +146,8 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         Long balance = 0L;
 
         try {
+            applyDelay();
+            
             // Validate inputs
             validateId(request.getWalletId(), "Wallet ID");
 
@@ -202,7 +222,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
                 System.err.println("Unknown transaction type in respondToPendingTransaction");
         }
     }
-
 
     private class BlockDelivery implements Runnable {
         @Override
