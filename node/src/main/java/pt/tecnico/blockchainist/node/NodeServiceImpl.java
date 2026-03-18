@@ -1,8 +1,8 @@
 package pt.tecnico.blockchainist.node;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 import io.grpc.stub.StreamObserver;
@@ -37,7 +37,7 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     public NodeServiceImpl(NodeSequencerService sequencerService, NodeState nodeState, boolean debug) {
         this.sequencerService = sequencerService;
         this.nodeState = nodeState;
-        this.pendingTransactions = new HashMap<>();
+        this.pendingTransactions = new ConcurrentHashMap<>();
 
         BlockDelivery blockDelivery = new BlockDelivery();
         this.blockDeliveryThread = new Thread(blockDelivery);
@@ -181,20 +181,20 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             try{
                 nodeState.executeTransaction(transaction);
 
-                if (pendingTransactions.containsKey(transactionId)) {
-                    StreamObserver<?> responseObserver = pendingTransactions.remove(transactionId);
+                StreamObserver<?> responseObserver = pendingTransactions.remove(transactionId);
+                if (responseObserver != null) {
                     respondToPendingTransaction(transaction, responseObserver);
                 }
             } catch (IllegalArgumentException e){
                 System.err.println("Failed to execute transaction: " + e.getMessage());
-                if (pendingTransactions.containsKey(transactionId)) {
-                    StreamObserver<?> responseObserver = pendingTransactions.remove(transactionId);
+                StreamObserver<?> responseObserver = pendingTransactions.remove(transactionId);
+                if (responseObserver != null) {
                     responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
                 }
             } catch (Exception e) {
                 System.err.println("Error during transaction execution: " + e.getMessage());
-                if (pendingTransactions.containsKey(transactionId)) {
-                    StreamObserver<?> responseObserver = pendingTransactions.remove(transactionId);
+                StreamObserver<?> responseObserver = pendingTransactions.remove(transactionId);
+                if (responseObserver != null) {
                     responseObserver.onError(io.grpc.Status.INTERNAL.withDescription(e.getMessage()).asRuntimeException());
                 }
             }

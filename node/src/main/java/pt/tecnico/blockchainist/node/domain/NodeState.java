@@ -43,7 +43,7 @@ public class NodeState {
         }
     }
 
-    public void addBlockToLedger(Block block) {
+    public synchronized void addBlockToLedger(Block block) {
         ledger.add(block);
     }
 

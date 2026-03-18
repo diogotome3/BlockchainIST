@@ -28,7 +28,7 @@ public class SequencerServiceImpl extends SequencerServiceGrpc.SequencerServiceI
     }
 
     @Override
-    public synchronized void broadcast(BroadcastRequest request, StreamObserver<BroadcastResponse> responseObserver) {
+    public void broadcast(BroadcastRequest request, StreamObserver<BroadcastResponse> responseObserver) {
         Transaction transaction = request.getTransaction();
         debug("Broadcast received: transaction");
 
