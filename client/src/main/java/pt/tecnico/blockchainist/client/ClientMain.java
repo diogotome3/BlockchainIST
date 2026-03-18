@@ -55,6 +55,27 @@ public class ClientMain {
             return;
         }
 
+        // Register shutdown hook to cleanly close gRPC channels on Ctrl+C
+        final boolean[] shutdownDone = { false };
+        Runnable shutdownAction = () -> {
+            synchronized (shutdownDone) {
+                if (shutdownDone[0]) {
+                    return;
+                }
+                shutdownDone[0] = true;
+            }
+            System.err.println("Shutting down client...");
+            for (ClientNodeService svc : nodes) {
+                try {
+                    svc.shutdown();
+                } catch (Exception e) {
+                    System.err.println("Error shutting down node service: " + e.getMessage());
+                }
+            }
+        };
+
+        Runtime.getRuntime().addShutdownHook(new Thread(shutdownAction, "client-shutdown-hook"));
+
         CommandProcessor processor = new CommandProcessor(nodes);
         processor.userInputLoop();
     }

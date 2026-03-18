@@ -57,7 +57,6 @@ public class SequencerMain {
         Server server = ServerBuilder.forPort(port).addService(sequencerService).build();
 
         final boolean[] shutdownDone = { false };
-
         Runnable shutdownAction = () -> {
             synchronized (shutdownDone) {
                 if (shutdownDone[0]) {

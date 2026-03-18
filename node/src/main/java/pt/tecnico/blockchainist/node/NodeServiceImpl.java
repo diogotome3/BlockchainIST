@@ -33,6 +33,7 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
     private final Thread blockDeliveryThread;
     private int nextBlockNumber = 1;
+    private boolean isReady = false;
 
     public NodeServiceImpl(NodeSequencerService sequencerService, NodeState nodeState, boolean debug) {
         this.sequencerService = sequencerService;
@@ -77,16 +78,34 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             }
         }
     }
+    
+    private boolean rejectIfNotReady(StreamObserver<?> responseObserver) {
+        if (!isReady) {
+            debug("Node is not ready to process requests");
+            responseObserver.onError(io.grpc.Status.UNAVAILABLE.withDescription("Node is syncing blockchain state...").asRuntimeException());
+            return true;
+        }
+        return false;
+    }
 
     @Override
     public void createWallet(CreateWalletRequest request, StreamObserver<CreateWalletResponse> responseObserver) {
         debug("Create wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
 
+        if (rejectIfNotReady(responseObserver)) {
+            return;
+        }
         applyDelay();
 
         // Validate inputs
-        validateId(request.getUserId(), "User ID");
-        validateId(request.getWalletId(), "Wallet ID");
+        try {
+            validateId(request.getUserId(), "User ID");
+            validateId(request.getWalletId(), "Wallet ID");
+        } catch (IllegalArgumentException e) {
+            System.err.println("Failed to create wallet: " + e.getMessage());
+            responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
+            return;
+        }
 
         // Build transaction
         String transactionId = UUID.randomUUID().toString();
@@ -101,11 +120,20 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     public void deleteWallet(DeleteWalletRequest request, StreamObserver<DeleteWalletResponse> responseObserver) {
         debug("Delete wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
 
+        if (rejectIfNotReady(responseObserver)) {
+            return;
+        } 
         applyDelay();
         
         // Validate inputs
-        validateId(request.getUserId(), "User ID");
-        validateId(request.getWalletId(), "Wallet ID");
+        try {
+            validateId(request.getUserId(), "User ID");
+            validateId(request.getWalletId(), "Wallet ID");
+        } catch (IllegalArgumentException e) {
+            System.err.println("Failed to delete wallet: " + e.getMessage());
+            responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
+            return;
+        }
 
         // Build transaction
         String transactionId = UUID.randomUUID().toString();
@@ -121,14 +149,23 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         debug("Transfer requested: srcUserId=" + request.getSrcUserId() + ", srcWalletId=" + request.getSrcWalletId()
         + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
 
+        if (rejectIfNotReady(responseObserver)) {
+            return;
+        }
         applyDelay();
 
         // Validate inputs
-        validateId(request.getSrcUserId(), "Source User ID");
-        validateId(request.getSrcWalletId(), "Source Wallet ID");
-        validateId(request.getDstWalletId(), "Destination Wallet ID");
-        if (request.getValue() <= 0) {
-            throw new IllegalArgumentException("Transfer amount must be positive: " + request.getValue());
+        try {
+            validateId(request.getSrcUserId(), "Source User ID");
+            validateId(request.getSrcWalletId(), "Source Wallet ID");
+            validateId(request.getDstWalletId(), "Destination Wallet ID");
+            if (request.getValue() <= 0) {
+                throw new IllegalArgumentException("Transfer amount must be positive: " + request.getValue());
+            }
+        } catch (IllegalArgumentException e) {
+            System.err.println("Failed to transfer: " + e.getMessage());
+            responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
+            return;
         }
 
         // Build transaction
@@ -143,6 +180,11 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     @Override
     public void readBalance(ReadBalanceRequest request, StreamObserver<ReadBalanceResponse> responseObserver) {
         debug("Read balance requested: walletId=" + request.getWalletId());
+
+        if (rejectIfNotReady(responseObserver)) {
+            return;
+        }
+
         Long balance = 0L;
 
         try {
@@ -166,6 +208,11 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     @Override
     public void getBlockchainState(GetBlockchainStateRequest request, StreamObserver<GetBlockchainStateResponse> responseObserver) {
         debug("Blockchain state requested");
+
+        if (rejectIfNotReady(responseObserver)) {
+            return;
+        }
+
         GetBlockchainStateResponse response = GetBlockchainStateResponse.newBuilder()
                 .addAllBlocks(nodeState.getBlockchainState())
                 .build();
@@ -226,6 +273,23 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     private class BlockDelivery implements Runnable {
         @Override
         public void run() {
+            while (!isReady) {
+                try {
+                    debug("Requesting initial blockchain state from sequencer...");
+                    Block block = sequencerService.requestBlockWithTimeout(nextBlockNumber, 500);
+                    if (block != null) {
+                        debug("Received block " + block.getBlockNumber() + " during initial sync");
+                        executeBlock(block);
+                        nextBlockNumber++;
+                    } else {
+                        debug("Syncing completed");
+                        isReady = true;
+                    }
+                } catch (Exception e) {
+                    System.err.println("Error during initial blockchain sync: " + e.getMessage());
+                }
+            }
+
             while (true) {
                 try {
                     Block block = sequencerService.requestBlock(nextBlockNumber);

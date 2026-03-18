@@ -76,7 +76,6 @@ public class NodeMain {
         Server server = ServerBuilder.forPort(port).addService(nodeService).intercept(new DelayInterceptor()).build();
 
         final boolean[] shutdownDone = { false };
-
         Runnable shutdownAction = () -> {
             synchronized (shutdownDone) {
                 if (shutdownDone[0]) {

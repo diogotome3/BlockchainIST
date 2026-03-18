@@ -33,7 +33,6 @@ public class NodeSequencerService {
             System.err.println(debugMessage);   
     }
 
-    // Não está a receber a resposta do sequenciador, é preciso?
     public void broadcast(Transaction transaction) {
         debug("Broadcasting transaction to sequencer...");
         BroadcastRequest request = BroadcastRequest.newBuilder()
@@ -53,6 +52,20 @@ public class NodeSequencerService {
         
         DeliverBlockResponse response = stub.deliverBlock(request);
         return response.getBlock();
+    }
+
+    public Block requestBlockWithTimeout(int blockNumber, int timeout) {
+        debug("Requesting delivery of block number: " + blockNumber + " with timeout: " + timeout + " ms");
+        DeliverBlockRequest request = DeliverBlockRequest.newBuilder()
+                .setBlockNumber(blockNumber)
+                .build();
+        try {
+            DeliverBlockResponse response = stub.withDeadlineAfter(timeout, java.util.concurrent.TimeUnit.MILLISECONDS).deliverBlock(request);
+            return response.getBlock();
+        } catch (io.grpc.StatusRuntimeException e) {
+            debug("Didn't receive block within timeout");
+            return null;
+        }
     }
 
 
