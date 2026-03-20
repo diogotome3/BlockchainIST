@@ -5,11 +5,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import pt.tecnico.blockchainist.contract.Block;
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
 import pt.tecnico.blockchainist.contract.DeleteWalletRequest;
 import pt.tecnico.blockchainist.contract.Transaction;
 import pt.tecnico.blockchainist.contract.TransferRequest;
-import pt.tecnico.blockchainist.contract.Block;
 
 public class NodeState {
 
@@ -20,6 +20,9 @@ public class NodeState {
     // Used to store execution results of transactions, so every node has the result of every transaction
     // Needed for duplicate transactions, if the client retries a transaction to another node, the node can return the same result without executing it again
     private Map<String, ExecutionResult> executionResults;
+    
+    private final Object stateLock = new Object(); // lock for wallets/ledger/transactions
+    private final Object resultsLock = new Object(); // lock for transaction results
 
     public NodeState() {
         this.wallets = new HashMap<>();
@@ -32,62 +35,71 @@ public class NodeState {
     }
 
 
-    public synchronized void executeTransaction(Transaction transaction) {
-        if (transaction.hasCreateWallet()) {
-            CreateWalletRequest request = transaction.getCreateWallet();
-            validateCreateWallet(request.getUserId(), request.getWalletId());
-            createWallet(request.getUserId(), request.getWalletId());
+    public void executeTransaction(Transaction transaction) {
+        synchronized (stateLock) {
+            if (transaction.hasCreateWallet()) {
+                CreateWalletRequest request = transaction.getCreateWallet();
+                validateCreateWallet(request.getUserId(), request.getWalletId());
+                createWallet(request.getUserId(), request.getWalletId());
 
-        } else if (transaction.hasDeleteWallet()) {
-            DeleteWalletRequest request = transaction.getDeleteWallet();
-            validateDeleteWallet(request.getUserId(), request.getWalletId());
-            deleteWallet(request.getUserId(), request.getWalletId());
+            } else if (transaction.hasDeleteWallet()) {
+                DeleteWalletRequest request = transaction.getDeleteWallet();
+                validateDeleteWallet(request.getUserId(), request.getWalletId());
+                deleteWallet(request.getUserId(), request.getWalletId());
 
-        } else if (transaction.hasTransfer()) {
-            TransferRequest request = transaction.getTransfer();
-            validateTransfer(request.getSrcUserId(), request.getSrcWalletId(), request.getDstWalletId(), request.getValue());
-            transfer(request.getSrcUserId(), request.getSrcWalletId(), request.getDstWalletId(), request.getValue());
+            } else if (transaction.hasTransfer()) {
+                TransferRequest request = transaction.getTransfer();
+                validateTransfer(request.getSrcUserId(), request.getSrcWalletId(), request.getDstWalletId(), request.getValue());
+                transfer(request.getSrcUserId(), request.getSrcWalletId(), request.getDstWalletId(), request.getValue());
+            }
         }
     }
 
-    public synchronized void addBlockToLedger(Block block) {
-        ledger.add(block);
-        // Add also transactions to the map
-        for (Transaction transaction : block.getTransactionsList()) {
-            transactions.put(transaction.getTransactionId(), transaction);
+    public void addBlockToLedger(Block block) {
+        synchronized (stateLock) {
+            ledger.add(block);
+            // Add also transactions to the map
+            for (Transaction transaction : block.getTransactionsList()) {
+                transactions.put(transaction.getTransactionId(), transaction);
+            }
         }
     }
+
 
     private void createWallet(String userId, String walletId) {
         wallets.put(walletId, new Wallet(walletId, userId));
     }
 
-
     private void deleteWallet(String userId, String walletId) {
         wallets.remove(walletId);
     }
-
 
     private void transfer(String srcUserId, String srcWalletId, String dstWalletId, Long amount) {
         wallets.get(srcWalletId).withdraw(amount);
         wallets.get(dstWalletId).deposit(amount);
     }
 
-    public synchronized long readBalance(String walletId) { // Não é transação
-        if(!wallets.containsKey(walletId)) {
-            throw new IllegalArgumentException("Wallet does not exist: " + walletId);
+    
+    public long readBalance(String walletId) { // Não é transação
+        synchronized (stateLock) {
+            if(!wallets.containsKey(walletId)) {
+                throw new IllegalArgumentException("Wallet does not exist: " + walletId);
+            }
+            return wallets.get(walletId).getBalance();
         }
-        return wallets.get(walletId).getBalance();
     }
 
-
-    public synchronized List<Block> getBlockchainState() { // Não é transação
-        List<Block> ledgerCopy = new ArrayList<>(ledger);
-        return ledgerCopy;
+    public List<Block> getBlockchainState() { // Não é transação
+        synchronized (stateLock) {
+            List<Block> ledgerCopy = new ArrayList<>(ledger);
+            return ledgerCopy;
+        }
     }
 
-    public synchronized boolean transactionExists(String transactionId) {
-        return transactions.containsKey(transactionId);
+    public boolean transactionExists(String transactionId) {
+        synchronized (stateLock) {
+            return transactions.containsKey(transactionId);
+        }
     }
 
 
@@ -128,24 +140,36 @@ public class NodeState {
         }
     }
 
+ 
+    // Executions methods
     public void addExecutionResult(String transactionId, boolean success, io.grpc.Status status, String description) {
-        executionResults.put(transactionId, new ExecutionResult(success, status, description));
+        synchronized (resultsLock) {
+            executionResults.put(transactionId, new ExecutionResult(success, status, description));
+        }
     }
 
     public ExecutionResult getExecutionResult(String transactionId) {
-        return executionResults.get(transactionId);
+        synchronized (resultsLock) {
+            return executionResults.get(transactionId);
+        }
     }
 
     public boolean getExecutionSuccess(String transactionId) {
-        return executionResults.get(transactionId).success;
+        synchronized (resultsLock) {
+            return executionResults.get(transactionId).success;
+        }
     }
 
     public io.grpc.Status getExecutionStatus(String transactionId) {
-        return executionResults.get(transactionId).status;
+        synchronized (resultsLock) {
+            return executionResults.get(transactionId).status;
+        }
     }
 
     public String getExecutionDescription(String transactionId) {
-        return executionResults.get(transactionId).description;
+        synchronized (resultsLock) {
+            return executionResults.get(transactionId).description;
+        }
     }
 
     private static final class ExecutionResult {

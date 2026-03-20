@@ -78,7 +78,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
     }
 
-
     @Override
     public void createWallet(CreateWalletRequest request, StreamObserver<CreateWalletResponse> responseObserver) {
         debug("Create wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
@@ -136,7 +135,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
     }
 
-
     @Override
     public void deleteWallet(DeleteWalletRequest request, StreamObserver<DeleteWalletResponse> responseObserver) {
         debug("Delete wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
@@ -192,7 +190,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             responseObserver.onError(pendingRequest.errorStatus.withDescription(pendingRequest.errorDescription).asRuntimeException());
         }
     }
-
 
     @Override
     public void transfer(TransferRequest request, StreamObserver<TransferResponse> responseObserver) {
@@ -255,7 +252,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
     }
 
-
     @Override
     public void readBalance(ReadBalanceRequest request, StreamObserver<ReadBalanceResponse> responseObserver) {
         debug("Read balance requested: walletId=" + request.getWalletId());
@@ -291,75 +287,75 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         responseObserver.onCompleted();
     }
 
-
     public void executeBlock(Block block) {
-        nodeState.addBlockToLedger(block);
-        for (Transaction transaction : block.getTransactionsList()) {
-            String transactionId = transaction.getTransactionId();
-            try{
-                nodeState.executeTransaction(transaction);
-                nodeState.addExecutionResult(transactionId, true, null, null);
-                debug("Executed transaction successfully");
+        synchronized (nodeState) {
+            nodeState.addBlockToLedger(block);
+            for (Transaction transaction : block.getTransactionsList()) {
+                String transactionId = transaction.getTransactionId();
+                try{
+                    nodeState.executeTransaction(transaction);
+                    nodeState.addExecutionResult(transactionId, true, null, null);
+                    debug("Executed transaction successfully");
 
-                PendingRequest pendingRequest = pendingTransactions.remove(transactionId);
-                if (pendingRequest != null) {
-                    synchronized (pendingRequest) {
-                        pendingRequest.success = true;
-                        pendingRequest.done = true;
-                        pendingRequest.notifyAll();
+                    PendingRequest pendingRequest = pendingTransactions.remove(transactionId);
+                    if (pendingRequest != null) {
+                        synchronized (pendingRequest) {
+                            pendingRequest.success = true;
+                            pendingRequest.done = true;
+                            pendingRequest.notifyAll();
+                        }
                     }
-                }
-            } catch (IllegalArgumentException e){
-                System.err.println("Failed to execute transaction: " + e.getMessage());
-                nodeState.addExecutionResult(transactionId, false, io.grpc.Status.INVALID_ARGUMENT, e.getMessage());
-                PendingRequest pendingRequest = pendingTransactions.remove(transactionId);
-                if (pendingRequest != null) {
-                    synchronized (pendingRequest) {
-                        pendingRequest.success = false;
-                        pendingRequest.errorStatus = io.grpc.Status.INVALID_ARGUMENT;
-                        pendingRequest.errorDescription = e.getMessage();
-                        pendingRequest.done = true;
-                        pendingRequest.notifyAll();
+                } catch (IllegalArgumentException e){
+                    System.err.println("Failed to execute transaction: " + e.getMessage());
+                    nodeState.addExecutionResult(transactionId, false, io.grpc.Status.INVALID_ARGUMENT, e.getMessage());
+                    PendingRequest pendingRequest = pendingTransactions.remove(transactionId);
+                    if (pendingRequest != null) {
+                        synchronized (pendingRequest) {
+                            pendingRequest.success = false;
+                            pendingRequest.errorStatus = io.grpc.Status.INVALID_ARGUMENT;
+                            pendingRequest.errorDescription = e.getMessage();
+                            pendingRequest.done = true;
+                            pendingRequest.notifyAll();
+                        }
                     }
-                }
-            } catch (Exception e) {
-                System.err.println("Error during transaction execution: " + e.getMessage());
-                nodeState.addExecutionResult(transactionId, false, io.grpc.Status.INTERNAL, e.getMessage());
-                PendingRequest pendingRequest = pendingTransactions.remove(transactionId);
-                if (pendingRequest != null) {
-                    synchronized (pendingRequest) {
-                        pendingRequest.success = false;
-                        pendingRequest.errorStatus = io.grpc.Status.INTERNAL;
-                        pendingRequest.errorDescription = e.getMessage();
-                        pendingRequest.done = true;
-                        pendingRequest.notifyAll();
+                } catch (Exception e) {
+                    System.err.println("Error during transaction execution: " + e.getMessage());
+                    nodeState.addExecutionResult(transactionId, false, io.grpc.Status.INTERNAL, e.getMessage());
+                    PendingRequest pendingRequest = pendingTransactions.remove(transactionId);
+                    if (pendingRequest != null) {
+                        synchronized (pendingRequest) {
+                            pendingRequest.success = false;
+                            pendingRequest.errorStatus = io.grpc.Status.INTERNAL;
+                            pendingRequest.errorDescription = e.getMessage();
+                            pendingRequest.done = true;
+                            pendingRequest.notifyAll();
+                        }
                     }
                 }
             }
         }
     }
-
 
     private void waitForExecution(PendingRequest pendingRequest) {
-        while (!pendingRequest.done) {
-            if (shuttingDown) {
-                throw io.grpc.Status.CANCELLED
-                    .withDescription("Node is shutting down")
-                    .asRuntimeException();
-            }
-            try {
-                synchronized (pendingRequest) {
-                    pendingRequest.wait();
+        // Syncronized first, prevents waiting forever when calling wait()
+        synchronized (pendingRequest) {
+            while (!pendingRequest.done) {
+                if (shuttingDown) {
+                    throw io.grpc.Status.CANCELLED
+                        .withDescription("Node is shutting down")
+                        .asRuntimeException();
                 }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw io.grpc.Status.CANCELLED
-                    .withDescription("Interrupted while waiting for block delivery")
-                    .asRuntimeException();
+                try {
+                    pendingRequest.wait();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw io.grpc.Status.CANCELLED
+                        .withDescription("Interrupted while waiting for block delivery")
+                        .asRuntimeException();
+                }
             }
         }
     }
-
 
     public void shutdown() {
         shuttingDown = true;
@@ -374,7 +370,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
         blockDeliveryThread.interrupt();
     }
-
 
     private class BlockDelivery implements Runnable {
         @Override
@@ -397,7 +392,7 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     }
 
     private static final class PendingRequest {
-        private boolean done = false;
+        private volatile boolean done = false;
         private boolean success = false;
         private io.grpc.Status errorStatus = null;
         private String errorDescription = null;
