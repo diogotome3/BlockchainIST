@@ -4,13 +4,18 @@ import java.util.ArrayList;
 import java.util.Scanner;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
+import java.util.UUID;
+import io.grpc.stub.StreamObserver;
 
 import io.grpc.StatusRuntimeException;
 import pt.tecnico.blockchainist.client.grpc.ClientNodeService;
+import pt.tecnico.blockchainist.contract.CreateWalletRequest;
 import pt.tecnico.blockchainist.contract.CreateWalletResponse;
+import pt.tecnico.blockchainist.contract.DeleteWalletRequest;
 import pt.tecnico.blockchainist.contract.DeleteWalletResponse;
 import pt.tecnico.blockchainist.contract.GetBlockchainStateResponse;
 import pt.tecnico.blockchainist.contract.ReadBalanceResponse;
+import pt.tecnico.blockchainist.contract.TransferRequest;
 import pt.tecnico.blockchainist.contract.TransferResponse;
 
 public class CommandProcessor {
@@ -113,16 +118,65 @@ public class CommandProcessor {
         Integer nodeIndex = Integer.parseInt(split[3]);
         Integer nodeDelay = Integer.parseInt(split[4]);
 
-        try {
-            // Call to node
-            CreateWalletResponse response = nodes.get(nodeIndex).createWallet(userId, walletId, nodeDelay);
-            // If it worked prints OK
-            System.out.println("OK " + commandNumber);
-            System.out.print(response.toString());
-        } catch (StatusRuntimeException e) {
-            System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+        String transactionId = UUID.randomUUID().toString();
+        CreateWalletRequest request = CreateWalletRequest.newBuilder()
+            .setUserId(userId)
+            .setWalletId(walletId)
+            .setTransactionId(transactionId)
+            .build();
+
+        // Non blocking
+        if (!isBlocking) {
+            nodes.get(nodeIndex).createWalletAsync(request, nodeDelay, new StreamObserver<CreateWalletResponse>() {
+                @Override
+                public void onNext(CreateWalletResponse response) {
+                    System.out.println("OK " + commandNumber);
+                    System.out.print(response.toString());
+                }
+
+                @Override
+                public void onError(Throwable t) {
+                     if (t instanceof StatusRuntimeException) {
+                        StatusRuntimeException e = (StatusRuntimeException) t;
+                        System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+                    } else {
+                        System.err.println("ERRO " + commandNumber + "\n" + t.getMessage());
+                    }
+                }
+
+                @Override
+                public void onCompleted() {
+                }
+            });
+            return;
         }
+
+        // Blocking
+        for (int attempt = 0; attempt < nodes.size(); attempt++) {
+            int i = (nodeIndex + attempt) % nodes.size();
+
+            try {
+                CreateWalletResponse response = nodes.get(i).createWallet(request, nodeDelay);
+                System.out.println("OK " + commandNumber);
+                System.out.print(response.toString());
+                return;
+            } catch (StatusRuntimeException e) {
+                io.grpc.Status.Code code = e.getStatus().getCode();
+
+                if (code == io.grpc.Status.Code.DEADLINE_EXCEEDED
+                            || code == io.grpc.Status.Code.UNAVAILABLE
+                            || code == io.grpc.Status.Code.CANCELLED) {
+                    continue;
+                }
+                // INVALID_ARGUMENT, etc... devolve logo ao cliente
+                System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+                return;
+            }
+        }
+        // If there is no nodes available, or all nodes timeout, return error to client
+        System.err.println("ERRO " + commandNumber + "\n" + "No nodes available");
     }
+
 
     private void delete(String[] split, boolean isBlocking) {
         this.checkDeleteCommandArgs(split);
@@ -134,36 +188,65 @@ public class CommandProcessor {
         Integer nodeIndex = Integer.parseInt(split[3]);
         Integer nodeDelay = Integer.parseInt(split[4]);
 
-        try {
-            // Call to node
-            DeleteWalletResponse response = nodes.get(nodeIndex).deleteWallet(userId, walletId, nodeDelay);
-            System.out.println("OK " + commandNumber);
-            System.out.print(response.toString());
+        String transactionId = UUID.randomUUID().toString();
+        DeleteWalletRequest request = DeleteWalletRequest.newBuilder()
+            .setUserId(userId)
+            .setWalletId(walletId)
+            .setTransactionId(transactionId)
+            .build();
 
-        } catch (StatusRuntimeException e) {
-            System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+        // Non blocking
+        if (!isBlocking) {
+            nodes.get(nodeIndex).deleteWalletAsync(request, nodeDelay, new StreamObserver<DeleteWalletResponse>() {
+                @Override
+                public void onNext(DeleteWalletResponse response) {
+                    System.out.println("OK " + commandNumber);
+                    System.out.print(response.toString());
+                }
+
+                @Override
+                public void onError(Throwable t) {
+                     if (t instanceof StatusRuntimeException) {
+                        StatusRuntimeException e = (StatusRuntimeException) t;
+                        System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+                    } else {
+                        System.err.println("ERRO " + commandNumber + "\n" + t.getMessage());
+                    }
+                }
+
+                @Override
+                public void onCompleted() {
+                }
+            });
+            return;
         }
+
+        // Blocking
+        for (int attempt = 0; attempt < nodes.size(); attempt++) {
+            int i = (nodeIndex + attempt) % nodes.size();
+
+            try {
+                DeleteWalletResponse response = nodes.get(i).deleteWallet(request, nodeDelay);
+                System.out.println("OK " + commandNumber);
+                System.out.print(response.toString());
+                return;
+            } catch (StatusRuntimeException e) {
+                io.grpc.Status.Code code = e.getStatus().getCode();
+
+                if (code == io.grpc.Status.Code.DEADLINE_EXCEEDED
+                            || code == io.grpc.Status.Code.UNAVAILABLE 
+                            || code == io.grpc.Status.Code.CANCELLED) {
+                    continue;
+                }
+                // INVALID_ARGUMENT, etc... devolve logo ao cliente
+                System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+                return;
+            }
+        }
+        // If there is no nodes available, or all nodes timeout, return error to client
+        System.err.println("ERRO " + commandNumber + "\n" + "No nodes available");
     }
 
-    private void balance(String[] split, boolean isBlocking) {
-        this.checkBalanceCommandArgs(split);
-
-        Long commandNumber = this.commandCounter.incrementAndGet();
-
-        String walletId = split[1];
-        Integer nodeIndex = Integer.parseInt(split[2]);
-        Integer nodeDelay = Integer.parseInt(split[3]);
-
-        try {
-            // Call to node
-            ReadBalanceResponse response = nodes.get(nodeIndex).readBalance(walletId, nodeDelay);
-            System.out.println("OK " + commandNumber);
-            System.out.println(response.getBalance());
-
-        } catch (StatusRuntimeException e) {
-            System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
-        }
-    }
 
     private void transfer(String[] split, boolean isBlocking) {
         this.checkTransferCommandArgs(split);
@@ -177,16 +260,102 @@ public class CommandProcessor {
         Integer nodeIndex = Integer.parseInt(split[5]);
         Integer nodeDelay = Integer.parseInt(split[6]);
 
-        try {
-            // Call to node
-            TransferResponse response = nodes.get(nodeIndex).transfer(sourceUserId, sourceWalletId, destinationWalletId, amount, nodeDelay);
-            System.out.println("OK " + commandNumber);
-            System.out.print(response.toString());
+        String transactionId = UUID.randomUUID().toString();
+        TransferRequest request = TransferRequest.newBuilder()
+            .setSrcUserId(sourceUserId)
+            .setSrcWalletId(sourceWalletId)
+            .setDstWalletId(destinationWalletId)
+            .setValue(amount)
+            .setTransactionId(transactionId)
+            .build();
 
-        } catch (StatusRuntimeException e) {
-            System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+        // Non blocking
+        if (!isBlocking) {
+            nodes.get(nodeIndex).transferAsync(request, nodeDelay, new StreamObserver<TransferResponse>() {
+                @Override
+                public void onNext(TransferResponse response) {
+                    System.out.println("OK " + commandNumber);
+                    System.out.print(response.toString());
+                }
+
+                @Override
+                public void onError(Throwable t) {
+                     if (t instanceof StatusRuntimeException) {
+                        StatusRuntimeException e = (StatusRuntimeException) t;
+                        System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+                    } else {
+                        System.err.println("ERRO " + commandNumber + "\n" + t.getMessage());
+                    }
+                }
+
+                @Override
+                public void onCompleted() {
+                }
+            });
+            return;
         }
+
+        // Blocking
+        for (int attempt = 0; attempt < nodes.size(); attempt++) {
+            int i = (nodeIndex + attempt) % nodes.size();
+
+            try {
+                TransferResponse response = nodes.get(i).transfer(request, nodeDelay);
+                System.out.println("OK " + commandNumber);
+                System.out.print(response.toString());
+                return;
+            } catch (StatusRuntimeException e) {
+                io.grpc.Status.Code code = e.getStatus().getCode();
+
+                if (code == io.grpc.Status.Code.DEADLINE_EXCEEDED
+                            || code == io.grpc.Status.Code.UNAVAILABLE 
+                            || code == io.grpc.Status.Code.CANCELLED) {
+                    continue;
+                }
+                // INVALID_ARGUMENT, etc... devolve logo ao cliente
+                System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+                return;
+            }
+        }
+        // If there is no nodes available, or all nodes timeout, return error to client
+        System.err.println("ERRO " + commandNumber + "\n" + "No nodes available");
     }
+
+
+    private void balance(String[] split, boolean isBlocking) {
+        this.checkBalanceCommandArgs(split);
+
+        Long commandNumber = this.commandCounter.incrementAndGet();
+
+        String walletId = split[1];
+        Integer nodeIndex = Integer.parseInt(split[2]);
+        Integer nodeDelay = Integer.parseInt(split[3]);
+
+        for (int attempt = 0; attempt < nodes.size(); attempt++) {
+            int i = (nodeIndex + attempt) % nodes.size();
+
+            try {
+                ReadBalanceResponse response = nodes.get(i).readBalance(walletId, nodeDelay);
+                System.out.println("OK " + commandNumber);
+                System.out.print(response.toString());
+                return;
+            } catch (StatusRuntimeException e) {
+                io.grpc.Status.Code code = e.getStatus().getCode();
+
+                if (code == io.grpc.Status.Code.DEADLINE_EXCEEDED
+                            || code == io.grpc.Status.Code.UNAVAILABLE 
+                            || code == io.grpc.Status.Code.CANCELLED) {
+                    continue;
+                }
+                // INVALID_ARGUMENT, etc... devolve logo ao cliente
+                System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+                return;
+            }
+        }
+        // If there is no nodes available, or all nodes timeout, return error to client
+        System.err.println("ERRO " + commandNumber + "\n" + "No nodes available");
+    }
+
 
     private void debugBlockchainState(String[] split) {
         this.checkDebugBlockchainStateArgs(split);
@@ -195,16 +364,31 @@ public class CommandProcessor {
 
         Integer nodeIndex = Integer.parseInt(split[1]);
 
-        try {
-            // Call to node
-            GetBlockchainStateResponse response = nodes.get(nodeIndex).getBlockchainState();
-            System.out.println("OK " + commandNumber);
-            System.out.print(response.toString());
+        for (int attempt = 0; attempt < nodes.size(); attempt++) {
+            int i = (nodeIndex + attempt) % nodes.size();
 
-        } catch (StatusRuntimeException e) {
-            System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+            try {
+                GetBlockchainStateResponse response = nodes.get(i).getBlockchainState();
+                System.out.println("OK " + commandNumber);
+                System.out.print(response.toString());
+                return;
+            } catch (StatusRuntimeException e) {
+                io.grpc.Status.Code code = e.getStatus().getCode();
+
+                if (code == io.grpc.Status.Code.DEADLINE_EXCEEDED
+                            || code == io.grpc.Status.Code.UNAVAILABLE 
+                            || code == io.grpc.Status.Code.CANCELLED) {
+                    continue;
+                }
+                // INVALID_ARGUMENT, etc... devolve logo ao cliente
+                System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
+                return;
+            }
         }
+        // If there is no nodes available, or all nodes timeout, return error to client
+        System.err.println("ERRO " + commandNumber + "\n" + "No nodes available");
     }
+
 
     private void pause(String[] split) { 
         this.checkPauseArgs(split);

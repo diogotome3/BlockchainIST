@@ -2,6 +2,7 @@ package pt.tecnico.blockchainist.node.grpc;
 
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
+import java.util.concurrent.TimeUnit;
 import pt.tecnico.blockchainist.contract.BroadcastRequest;
 import pt.tecnico.blockchainist.contract.BroadcastResponse;
 import pt.tecnico.blockchainist.contract.SequencerServiceGrpc;
@@ -70,7 +71,14 @@ public class NodeSequencerService {
 
 
     public void shutdown() {
-        channel.shutdown();
+        channel.shutdownNow();
+        try {
+            if (!channel.awaitTermination(2, TimeUnit.SECONDS)) {
+                System.err.println("Sequencer channel did not terminate cleanly");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
 

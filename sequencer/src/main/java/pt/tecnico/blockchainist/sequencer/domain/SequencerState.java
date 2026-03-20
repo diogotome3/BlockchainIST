@@ -31,6 +31,10 @@ public class SequencerState {
     }
 
     public synchronized void broadcast(Transaction transaction) {
+        // Ignore duplicate transactions not already executed by the nodes
+        if (pendingTransactions.contains(transaction)){
+            return;
+        }
         pendingTransactions.add(transaction);
         if (pendingTransactions.size() == 1) {
             // start timeout when the first transaction for a new block arrives

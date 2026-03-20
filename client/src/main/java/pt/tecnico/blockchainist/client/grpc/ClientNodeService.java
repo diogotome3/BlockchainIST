@@ -4,6 +4,8 @@ import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
 import io.grpc.stub.MetadataUtils;
+import io.grpc.stub.StreamObserver;
+
 import java.util.concurrent.TimeUnit;
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
 import pt.tecnico.blockchainist.contract.CreateWalletResponse;
@@ -21,7 +23,10 @@ public class ClientNodeService {
 
     private static boolean debug;
     private final ManagedChannel channel;
-    final private NodeServiceGrpc.NodeServiceBlockingStub stub;
+    private final NodeServiceGrpc.NodeServiceBlockingStub blockingStub;
+    private final NodeServiceGrpc.NodeServiceStub asyncStub;
+
+    private static final int DEFAULT_TIMEOUT = 6;
 
     public ClientNodeService(String host, int port, boolean debug) {
         if (debug) {
@@ -29,7 +34,8 @@ public class ClientNodeService {
             System.err.println("Debug mode enabled");
         }
         this.channel = ManagedChannelBuilder.forAddress(host, port).usePlaintext().build();
-        this.stub = NodeServiceGrpc.newBlockingStub(channel);
+        this.blockingStub = NodeServiceGrpc.newBlockingStub(channel);
+        this.asyncStub = NodeServiceGrpc.newStub(channel);
         debug("ClientNodeService initialized with host: " + host + ", port: " + port);
     }
 
@@ -42,41 +48,65 @@ public class ClientNodeService {
     private static final Metadata.Key<String> DELAY_SECONDS_KEY = Metadata.Key.of("delay-seconds", Metadata.ASCII_STRING_MARSHALLER);
 
     // Each call gets a new stub wrapper so different calls can have different delays
-    private NodeServiceGrpc.NodeServiceBlockingStub stubWithDelay(int delaySeconds) {
+    private NodeServiceGrpc.NodeServiceBlockingStub blockingStubWithDelay(int delaySeconds) {
         Metadata metadata = new Metadata();
         metadata.put(DELAY_SECONDS_KEY, String.valueOf(delaySeconds));
-        return stub.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(metadata));
+        return blockingStub.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(metadata));
     }
 
-    public CreateWalletResponse createWallet(String userId, String walletId, int nodeDelay) {
-        debug("Create wallet requested: userId=" + userId + ", walletId=" + walletId);
-        CreateWalletRequest request = CreateWalletRequest.newBuilder().setUserId(userId).setWalletId(walletId).build();
-        return stubWithDelay(nodeDelay).createWallet(request);
+    private NodeServiceGrpc.NodeServiceStub asyncStubWithDelay(int delaySeconds) {
+        Metadata metadata = new Metadata();
+        metadata.put(DELAY_SECONDS_KEY, String.valueOf(delaySeconds));
+        return asyncStub.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(metadata));
     }
 
-    public DeleteWalletResponse deleteWallet(String userId, String walletId, int nodeDelay) {
-        debug("Delete wallet requested: userId=" + userId + ", walletId=" + walletId);
-        DeleteWalletRequest request = DeleteWalletRequest.newBuilder().setUserId(userId).setWalletId(walletId).build();
-        return stubWithDelay(nodeDelay).deleteWallet(request);
+    private NodeServiceGrpc.NodeServiceBlockingStub blockingStubWithDelayAndDeadline(int delaySeconds, int timeout) {
+        return blockingStubWithDelay(delaySeconds).withDeadlineAfter(timeout, TimeUnit.SECONDS);
+    } 
+
+    public CreateWalletResponse createWallet(CreateWalletRequest request, int nodeDelay) {
+        debug("Create wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
+        return blockingStubWithDelayAndDeadline(nodeDelay, DEFAULT_TIMEOUT).createWallet(request);
     }
 
-    public TransferResponse transfer(String srcUserId, String srcWalletId, String dstWalletId, long amount, int nodeDelay) {
-        debug("Transfer requested: srcUserId=" + srcUserId + ", srcWalletId=" + srcWalletId + ", dstWalletId=" + dstWalletId + ", amount=" + amount);
-        TransferRequest request = TransferRequest.newBuilder().setSrcUserId(srcUserId).setSrcWalletId(srcWalletId)
-        .setDstWalletId(dstWalletId).setValue(amount).build();
-        return stubWithDelay(nodeDelay).transfer(request);
+    public DeleteWalletResponse deleteWallet(DeleteWalletRequest request, int nodeDelay) {
+        debug("Delete wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
+        return blockingStubWithDelayAndDeadline(nodeDelay, DEFAULT_TIMEOUT).deleteWallet(request);
+    }
+
+    public TransferResponse transfer(TransferRequest request, int nodeDelay) {
+        debug("Transfer requested: srcUserId=" + request.getSrcUserId() + ", srcWalletId=" + request.getSrcWalletId()
+            + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
+        return blockingStubWithDelayAndDeadline(nodeDelay, DEFAULT_TIMEOUT).transfer(request);
+    }
+
+    // Async (non-blocking) methods
+    public void createWalletAsync(CreateWalletRequest request, int nodeDelay, StreamObserver<CreateWalletResponse> responseObserver) {
+        debug("Create wallet requested (async): userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
+        asyncStubWithDelay(nodeDelay).createWallet(request, responseObserver);
+    }
+
+    public void deleteWalletAsync(DeleteWalletRequest request, int nodeDelay, StreamObserver<DeleteWalletResponse> responseObserver) {
+        debug("Delete wallet requested (async): userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
+        asyncStubWithDelay(nodeDelay).deleteWallet(request, responseObserver);
+    }
+
+    public void transferAsync(TransferRequest request, int nodeDelay, StreamObserver<TransferResponse> responseObserver) {
+        debug("Transfer requested (async): srcUserId=" + request.getSrcUserId() + ", srcWalletId=" + request.getSrcWalletId() + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
+        asyncStubWithDelay(nodeDelay).transfer(request, responseObserver);
     }
 
     public ReadBalanceResponse readBalance(String walletId, int nodeDelay) {
         debug("Read balance requested: walletId=" + walletId);
+
         ReadBalanceRequest request = ReadBalanceRequest.newBuilder().setWalletId(walletId).build();
-        return stubWithDelay(nodeDelay).readBalance(request);
+        return blockingStubWithDelay(nodeDelay).readBalance(request);
     }
 
     public GetBlockchainStateResponse getBlockchainState() {
         debug("Blockchain state requested");
         GetBlockchainStateRequest request = GetBlockchainStateRequest.newBuilder().build();
-        return stub.getBlockchainState(request);
+        return blockingStub.getBlockchainState(request);
     }
 
     public void shutdown() {

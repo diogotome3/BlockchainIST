@@ -14,11 +14,18 @@ import pt.tecnico.blockchainist.contract.Block;
 public class NodeState {
 
     private Map<String, Wallet> wallets; // walletId -> Wallet
-    private List<Block> ledger; 
+    private List<Block> ledger;
+    // Used to check quickly if a transaction has already been executed
+    private Map<String, Transaction> transactions; // transactionId -> Transaction
+    // Used to store execution results of transactions, so every node has the result of every transaction
+    // Needed for duplicate transactions, if the client retries a transaction to another node, the node can return the same result without executing it again
+    private Map<String, ExecutionResult> executionResults;
 
     public NodeState() {
         this.wallets = new HashMap<>();
         this.ledger = new ArrayList<>();
+        this.transactions = new HashMap<>();
+        this.executionResults = new HashMap<>();
 
         wallets.put("bc", new Wallet("bc", "BC"));
         wallets.get("bc").deposit(1000L);
@@ -45,6 +52,10 @@ public class NodeState {
 
     public synchronized void addBlockToLedger(Block block) {
         ledger.add(block);
+        // Add also transactions to the map
+        for (Transaction transaction : block.getTransactionsList()) {
+            transactions.put(transaction.getTransactionId(), transaction);
+        }
     }
 
     private void createWallet(String userId, String walletId) {
@@ -62,7 +73,6 @@ public class NodeState {
         wallets.get(dstWalletId).deposit(amount);
     }
 
-
     public synchronized long readBalance(String walletId) { // Não é transação
         if(!wallets.containsKey(walletId)) {
             throw new IllegalArgumentException("Wallet does not exist: " + walletId);
@@ -74,6 +84,10 @@ public class NodeState {
     public synchronized List<Block> getBlockchainState() { // Não é transação
         List<Block> ledgerCopy = new ArrayList<>(ledger);
         return ledgerCopy;
+    }
+
+    public synchronized boolean transactionExists(String transactionId) {
+        return transactions.containsKey(transactionId);
     }
 
 
@@ -111,6 +125,38 @@ public class NodeState {
         }
         if(wallets.get(srcWalletId).getBalance() < amount) {
             throw new IllegalArgumentException("Source wallet: " + srcWalletId + " balance is insufficient: " + wallets.get(srcWalletId).getBalance());
+        }
+    }
+
+    public void addExecutionResult(String transactionId, boolean success, io.grpc.Status status, String description) {
+        executionResults.put(transactionId, new ExecutionResult(success, status, description));
+    }
+
+    public ExecutionResult getExecutionResult(String transactionId) {
+        return executionResults.get(transactionId);
+    }
+
+    public boolean getExecutionSuccess(String transactionId) {
+        return executionResults.get(transactionId).success;
+    }
+
+    public io.grpc.Status getExecutionStatus(String transactionId) {
+        return executionResults.get(transactionId).status;
+    }
+
+    public String getExecutionDescription(String transactionId) {
+        return executionResults.get(transactionId).description;
+    }
+
+    private static final class ExecutionResult {
+        final boolean success;
+        final io.grpc.Status status; 
+        final String description;    
+
+        ExecutionResult(boolean success, io.grpc.Status status, String description) {
+            this.success = success;
+            this.status = status;
+            this.description = description;
         }
     }
 

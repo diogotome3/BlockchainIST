@@ -1,7 +1,6 @@
 package pt.tecnico.blockchainist.node;
 
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
@@ -29,16 +28,17 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     private static boolean debug;
     private final NodeState nodeState;
     private final NodeSequencerService sequencerService;
-    private Map<String, StreamObserver<?>> pendingTransactions;
+    private Map<String, PendingRequest> pendingTransactions; // transactionId -> PendingRequest
 
     private final Thread blockDeliveryThread;
     private int nextBlockNumber = 1;
-    private boolean isReady = false;
+    private volatile boolean shuttingDown = false;
 
     public NodeServiceImpl(NodeSequencerService sequencerService, NodeState nodeState, boolean debug) {
         this.sequencerService = sequencerService;
         this.nodeState = nodeState;
-        this.pendingTransactions = new ConcurrentHashMap<>();
+        // ConcurrentHashMap?
+        this.pendingTransactions = new ConcurrentHashMap<>(); 
 
         BlockDelivery blockDelivery = new BlockDelivery();
         this.blockDeliveryThread = new Thread(blockDelivery);
@@ -65,7 +65,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
     }
 
-    // Reads the delay from gRPC context and sleeps before processing the request
     private void applyDelay() {
         Integer delaySec = DelayInterceptor.DELAY_CONTEXT_KEY.get();
         if (delaySec != null && delaySec > 0) {
@@ -78,23 +77,12 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             }
         }
     }
-    
-    private boolean rejectIfNotReady(StreamObserver<?> responseObserver) {
-        if (!isReady) {
-            debug("Node is not ready to process requests");
-            responseObserver.onError(io.grpc.Status.UNAVAILABLE.withDescription("Node is syncing blockchain state...").asRuntimeException());
-            return true;
-        }
-        return false;
-    }
+
 
     @Override
     public void createWallet(CreateWalletRequest request, StreamObserver<CreateWalletResponse> responseObserver) {
         debug("Create wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
 
-        if (rejectIfNotReady(responseObserver)) {
-            return;
-        }
         applyDelay();
 
         // Validate inputs
@@ -107,22 +95,52 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             return;
         }
 
+        // Check if transaction already exists in the ledger
+        // The sequencer checks for duplicates in the not yet delivered transactions
+        String transactionId = request.getTransactionId();
+        if (nodeState.transactionExists(transactionId)) {
+            if (nodeState.getExecutionSuccess(transactionId)) {
+                CreateWalletResponse response = CreateWalletResponse.newBuilder().build();
+                responseObserver.onNext(response);
+                responseObserver.onCompleted();
+                return;
+            } else {
+                responseObserver.onError(nodeState.getExecutionStatus(transactionId).withDescription(nodeState.getExecutionDescription(transactionId)).asRuntimeException());
+                return;
+            }
+        }
+
         // Build transaction
-        String transactionId = UUID.randomUUID().toString();
         Transaction transaction = Transaction.newBuilder().setCreateWallet(request).setTransactionId(transactionId).build();
-        pendingTransactions.put(transactionId, responseObserver);
+        PendingRequest pendingRequest = new PendingRequest();
+        pendingTransactions.put(transactionId, pendingRequest);
 
         // Send to sequencer
         sequencerService.broadcast(transaction);
+
+        // Wait for transaction to be executed
+        try {
+            waitForExecution(pendingRequest);
+        } catch (io.grpc.StatusRuntimeException e) {
+            responseObserver.onError(e);
+            return;
+        }
+        
+        // Send response to client
+        if (pendingRequest.success) {
+            CreateWalletResponse response = CreateWalletResponse.newBuilder().build();
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+        } else {
+            responseObserver.onError(pendingRequest.errorStatus.withDescription(pendingRequest.errorDescription).asRuntimeException());
+        }
     }
+
 
     @Override
     public void deleteWallet(DeleteWalletRequest request, StreamObserver<DeleteWalletResponse> responseObserver) {
         debug("Delete wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
 
-        if (rejectIfNotReady(responseObserver)) {
-            return;
-        } 
         applyDelay();
         
         // Validate inputs
@@ -135,23 +153,52 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             return;
         }
 
+        // Check if transaction already exists
+        String transactionId = request.getTransactionId();
+        if (nodeState.transactionExists(transactionId)) {
+            if (nodeState.getExecutionSuccess(transactionId)) {
+                DeleteWalletResponse response = DeleteWalletResponse.newBuilder().build();
+                responseObserver.onNext(response);
+                responseObserver.onCompleted();
+                return;
+            } else {
+                responseObserver.onError(nodeState.getExecutionStatus(transactionId).withDescription(nodeState.getExecutionDescription(transactionId)).asRuntimeException());
+                return;
+            }
+        }
+
         // Build transaction
-        String transactionId = UUID.randomUUID().toString();
         Transaction transaction = Transaction.newBuilder().setDeleteWallet(request).setTransactionId(transactionId).build();
-        pendingTransactions.put(transactionId, responseObserver);
+        PendingRequest pendingRequest = new PendingRequest();
+        pendingTransactions.put(transactionId, pendingRequest);
 
         // Send to sequencer
         sequencerService.broadcast(transaction);
+
+        // Wait for transaction to be executed
+        try {
+            waitForExecution(pendingRequest);
+        } catch (io.grpc.StatusRuntimeException e) {
+            responseObserver.onError(e);
+            return;
+        }
+        
+        // Send response to client
+        if (pendingRequest.success) {
+            DeleteWalletResponse response = DeleteWalletResponse.newBuilder().build();
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+        } else {
+            responseObserver.onError(pendingRequest.errorStatus.withDescription(pendingRequest.errorDescription).asRuntimeException());
+        }
     }
+
 
     @Override
     public void transfer(TransferRequest request, StreamObserver<TransferResponse> responseObserver) {
         debug("Transfer requested: srcUserId=" + request.getSrcUserId() + ", srcWalletId=" + request.getSrcWalletId()
         + ", dstWalletId=" + request.getDstWalletId() + ", amount=" + request.getValue());
 
-        if (rejectIfNotReady(responseObserver)) {
-            return;
-        }
         applyDelay();
 
         // Validate inputs
@@ -168,22 +215,50 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             return;
         }
 
+        // Check if transaction already exists
+        String transactionId = request.getTransactionId();
+        if (nodeState.transactionExists(transactionId)) {
+            if (nodeState.getExecutionSuccess(transactionId)) {
+                TransferResponse response = TransferResponse.newBuilder().build();
+                responseObserver.onNext(response);
+                responseObserver.onCompleted();
+                return;
+            } else {
+                responseObserver.onError(nodeState.getExecutionStatus(transactionId).withDescription(nodeState.getExecutionDescription(transactionId)).asRuntimeException());
+                return;
+            }
+        }
+
         // Build transaction
-        String transactionId = UUID.randomUUID().toString();
         Transaction transaction = Transaction.newBuilder().setTransfer(request).setTransactionId(transactionId).build();
-        pendingTransactions.put(transactionId, responseObserver);
+        PendingRequest pendingRequest = new PendingRequest();
+        pendingTransactions.put(transactionId, pendingRequest);
 
         // Send to sequencer
         sequencerService.broadcast(transaction);
+
+        // Wait for transaction to be executed
+        try {
+            waitForExecution(pendingRequest);
+        } catch (io.grpc.StatusRuntimeException e) {
+            responseObserver.onError(e);
+            return;
+        }
+        
+        // Send response to client
+        if (pendingRequest.success) {
+            TransferResponse response = TransferResponse.newBuilder().build();
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+        } else {
+            responseObserver.onError(pendingRequest.errorStatus.withDescription(pendingRequest.errorDescription).asRuntimeException());
+        }
     }
+
 
     @Override
     public void readBalance(ReadBalanceRequest request, StreamObserver<ReadBalanceResponse> responseObserver) {
         debug("Read balance requested: walletId=" + request.getWalletId());
-
-        if (rejectIfNotReady(responseObserver)) {
-            return;
-        }
 
         Long balance = 0L;
 
@@ -209,10 +284,6 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     public void getBlockchainState(GetBlockchainStateRequest request, StreamObserver<GetBlockchainStateResponse> responseObserver) {
         debug("Blockchain state requested");
 
-        if (rejectIfNotReady(responseObserver)) {
-            return;
-        }
-
         GetBlockchainStateResponse response = GetBlockchainStateResponse.newBuilder()
                 .addAllBlocks(nodeState.getBlockchainState())
                 .build();
@@ -227,70 +298,88 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             String transactionId = transaction.getTransactionId();
             try{
                 nodeState.executeTransaction(transaction);
+                nodeState.addExecutionResult(transactionId, true, null, null);
+                debug("Executed transaction successfully");
 
-                StreamObserver<?> responseObserver = pendingTransactions.remove(transactionId);
-                if (responseObserver != null) {
-                    respondToPendingTransaction(transaction, responseObserver);
+                PendingRequest pendingRequest = pendingTransactions.remove(transactionId);
+                if (pendingRequest != null) {
+                    synchronized (pendingRequest) {
+                        pendingRequest.success = true;
+                        pendingRequest.done = true;
+                        pendingRequest.notifyAll();
+                    }
                 }
             } catch (IllegalArgumentException e){
                 System.err.println("Failed to execute transaction: " + e.getMessage());
-                StreamObserver<?> responseObserver = pendingTransactions.remove(transactionId);
-                if (responseObserver != null) {
-                    responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
+                nodeState.addExecutionResult(transactionId, false, io.grpc.Status.INVALID_ARGUMENT, e.getMessage());
+                PendingRequest pendingRequest = pendingTransactions.remove(transactionId);
+                if (pendingRequest != null) {
+                    synchronized (pendingRequest) {
+                        pendingRequest.success = false;
+                        pendingRequest.errorStatus = io.grpc.Status.INVALID_ARGUMENT;
+                        pendingRequest.errorDescription = e.getMessage();
+                        pendingRequest.done = true;
+                        pendingRequest.notifyAll();
+                    }
                 }
             } catch (Exception e) {
                 System.err.println("Error during transaction execution: " + e.getMessage());
-                StreamObserver<?> responseObserver = pendingTransactions.remove(transactionId);
-                if (responseObserver != null) {
-                    responseObserver.onError(io.grpc.Status.INTERNAL.withDescription(e.getMessage()).asRuntimeException());
+                nodeState.addExecutionResult(transactionId, false, io.grpc.Status.INTERNAL, e.getMessage());
+                PendingRequest pendingRequest = pendingTransactions.remove(transactionId);
+                if (pendingRequest != null) {
+                    synchronized (pendingRequest) {
+                        pendingRequest.success = false;
+                        pendingRequest.errorStatus = io.grpc.Status.INTERNAL;
+                        pendingRequest.errorDescription = e.getMessage();
+                        pendingRequest.done = true;
+                        pendingRequest.notifyAll();
+                    }
                 }
             }
         }
     }
 
-    public void respondToPendingTransaction(Transaction transaction, StreamObserver<?> responseObserver) {
-        switch (transaction.getOperationCase()) {
-            case CREATE_WALLET:
-                CreateWalletResponse createResponse = CreateWalletResponse.newBuilder().build();
-                ((StreamObserver<CreateWalletResponse>) responseObserver).onNext(createResponse);
-                ((StreamObserver<CreateWalletResponse>) responseObserver).onCompleted();
-                break;
-            case DELETE_WALLET:
-                DeleteWalletResponse deleteResponse = DeleteWalletResponse.newBuilder().build();
-                ((StreamObserver<DeleteWalletResponse>) responseObserver).onNext(deleteResponse);
-                ((StreamObserver<DeleteWalletResponse>) responseObserver).onCompleted();
-                break;
-            case TRANSFER:
-                TransferResponse transferResponse = TransferResponse.newBuilder().build();
-                ((StreamObserver<TransferResponse>) responseObserver).onNext(transferResponse);
-                ((StreamObserver<TransferResponse>) responseObserver).onCompleted();
-                break;
-            default:
-                System.err.println("Unknown transaction type in respondToPendingTransaction");
+
+    private void waitForExecution(PendingRequest pendingRequest) {
+        while (!pendingRequest.done) {
+            if (shuttingDown) {
+                throw io.grpc.Status.CANCELLED
+                    .withDescription("Node is shutting down")
+                    .asRuntimeException();
+            }
+            try {
+                synchronized (pendingRequest) {
+                    pendingRequest.wait();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw io.grpc.Status.CANCELLED
+                    .withDescription("Interrupted while waiting for block delivery")
+                    .asRuntimeException();
+            }
         }
     }
+
+
+    public void shutdown() {
+        shuttingDown = true;
+        for (PendingRequest pendingRequest : pendingTransactions.values()) {
+            synchronized (pendingRequest) {
+                pendingRequest.done = true;
+                pendingRequest.success = false;
+                pendingRequest.errorStatus = io.grpc.Status.CANCELLED;
+                pendingRequest.errorDescription = "Node is shutting down";
+                pendingRequest.notifyAll();
+            }
+        }
+        blockDeliveryThread.interrupt();
+    }
+
 
     private class BlockDelivery implements Runnable {
         @Override
         public void run() {
-            while (!isReady) {
-                try {
-                    debug("Requesting initial blockchain state from sequencer...");
-                    Block block = sequencerService.requestBlockWithTimeout(nextBlockNumber, 500);
-                    if (block != null) {
-                        debug("Received block " + block.getBlockNumber() + " during initial sync");
-                        executeBlock(block);
-                        nextBlockNumber++;
-                    } else {
-                        debug("Syncing completed");
-                        isReady = true;
-                    }
-                } catch (Exception e) {
-                    System.err.println("Error during initial blockchain sync: " + e.getMessage());
-                }
-            }
-
-            while (true) {
+            while (!shuttingDown && !Thread.currentThread().isInterrupted()) {
                 try {
                     Block block = sequencerService.requestBlock(nextBlockNumber);
 
@@ -299,9 +388,19 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
                     nextBlockNumber++;
 
                 } catch (Exception e) {
-                    System.err.println("Error delivering block: " + e.getMessage());
+                    if (!shuttingDown) {
+                        System.err.println("Error delivering block: " + e.getMessage());
+                    }
                 }
             }
         }
     }
+
+    private static final class PendingRequest {
+        private boolean done = false;
+        private boolean success = false;
+        private io.grpc.Status errorStatus = null;
+        private String errorDescription = null;
+    }
+
 }

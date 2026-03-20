@@ -2,7 +2,6 @@ package pt.tecnico.blockchainist.node;
 
 import java.util.concurrent.TimeUnit;
 
-import io.grpc.BindableService;
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
 import pt.tecnico.blockchainist.node.domain.NodeState;
@@ -70,7 +69,7 @@ public class NodeMain {
         NodeSequencerService sequencerService = new NodeSequencerService(sequencerHost, sequencerPort, nodeState, DEBUG_FLAG);
 
         // Pass sequencerService inside of NodeServiceImpl
-        BindableService nodeService = new NodeServiceImpl(sequencerService, nodeState, DEBUG_FLAG);
+        NodeServiceImpl nodeService = new NodeServiceImpl(sequencerService, nodeState, DEBUG_FLAG);
         
         // Start gRPC node server with delay
         Server server = ServerBuilder.forPort(port).addService(nodeService).intercept(new DelayInterceptor()).build();
@@ -83,16 +82,19 @@ public class NodeMain {
                 }
                 shutdownDone[0] = true;
             }
-            server.shutdown();
+            nodeService.shutdown();
+            sequencerService.shutdown();
+            server.shutdownNow();
             try {
                 if (!server.awaitTermination(5, TimeUnit.SECONDS)) {
+                    System.err.println("Forcing node server shutdown...");
                     server.shutdownNow();
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 server.shutdownNow();
             } finally {
-                sequencerService.shutdown();
+                System.err.println("Node server shutting down");
             }
         };
 

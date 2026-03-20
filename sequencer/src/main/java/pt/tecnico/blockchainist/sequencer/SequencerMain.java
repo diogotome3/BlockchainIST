@@ -73,6 +73,7 @@ public class SequencerMain {
                 Thread.currentThread().interrupt();
                 server.shutdownNow();
             } finally {
+                System.err.println("Sequencer server shutting down");
                 sequencerService.shutdown();
             }
         };
