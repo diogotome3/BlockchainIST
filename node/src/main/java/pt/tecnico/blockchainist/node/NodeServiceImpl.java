@@ -93,6 +93,15 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
             return;
         }
+        // Validate organization
+        try {
+            nodeState.validateUserOrganization(request.getUserId());
+        } catch (IllegalArgumentException e) {
+            System.err.println("Organization validation failed: " + e.getMessage());
+            responseObserver.onError(io.grpc.Status.PERMISSION_DENIED
+                .withDescription(e.getMessage()).asRuntimeException());
+            return;
+        }        
 
         // Check if transaction already exists in the ledger
         // The sequencer checks for duplicates in the not yet delivered transactions
@@ -148,6 +157,15 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         } catch (IllegalArgumentException e) {
             System.err.println("Failed to delete wallet: " + e.getMessage());
             responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
+            return;
+        }
+        // Validate organization
+        try {
+            nodeState.validateUserOrganization(request.getUserId());
+        } catch (IllegalArgumentException e) {
+            System.err.println("Organization validation failed: " + e.getMessage());
+            responseObserver.onError(io.grpc.Status.PERMISSION_DENIED
+                .withDescription(e.getMessage()).asRuntimeException());
             return;
         }
 
@@ -211,6 +229,15 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
             return;
         }
+        // Validate organization
+        try {
+            nodeState.validateUserOrganization(request.getSrcUserId());
+        } catch (IllegalArgumentException e) {
+            System.err.println("Organization validation failed: " + e.getMessage());
+            responseObserver.onError(io.grpc.Status.PERMISSION_DENIED
+                .withDescription(e.getMessage()).asRuntimeException());
+            return;
+        }
 
         // Check if transaction already exists
         String transactionId = request.getTransactionId();
@@ -226,30 +253,25 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             }
         }
 
+        // Validate and execute the transfer locally
+        try {
+            nodeState.validateAndExecuteTransfer(request.getSrcUserId(), request.getSrcWalletId(), request.getDstWalletId(), request.getValue(), transactionId);
+
+        } catch (IllegalArgumentException e) {
+            System.err.println("Failed to transfer " + e.getMessage());
+            responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
+            return;
+        }
+
         // Build transaction
         Transaction transaction = Transaction.newBuilder().setTransfer(request).setTransactionId(transactionId).build();
-        PendingRequest pendingRequest = new PendingRequest();
-        pendingTransactions.put(transactionId, pendingRequest);
 
         // Send to sequencer
         sequencerService.broadcast(transaction);
 
-        // Wait for transaction to be executed
-        try {
-            waitForExecution(pendingRequest);
-        } catch (io.grpc.StatusRuntimeException e) {
-            responseObserver.onError(e);
-            return;
-        }
-        
-        // Send response to client
-        if (pendingRequest.success) {
-            TransferResponse response = TransferResponse.newBuilder().build();
-            responseObserver.onNext(response);
-            responseObserver.onCompleted();
-        } else {
-            responseObserver.onError(pendingRequest.errorStatus.withDescription(pendingRequest.errorDescription).asRuntimeException());
-        }
+        TransferResponse response = TransferResponse.newBuilder().build();
+        responseObserver.onNext(response);
+        responseObserver.onCompleted();
     }
 
     @Override
@@ -292,6 +314,17 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             nodeState.addBlockToLedger(block);
             for (Transaction transaction : block.getTransactionsList()) {
                 String transactionId = transaction.getTransactionId();
+
+                // Skip execution if this transfer was already optimistically executed
+                if (transaction.hasTransfer() && nodeState.wasOptimisticallyExecuted(transactionId)) {
+                    debug("Transfer " + transactionId + " already optimistically executed, skipping re-execution");
+                    nodeState.confirmOptimisticExecution(transactionId);
+                    nodeState.addExecutionResult(transactionId, true, null, null);
+                    // No need to notify pending request because the transfer already responded to client
+                    pendingTransactions.remove(transactionId);
+                    continue;
+                }
+
                 try{
                     nodeState.executeTransaction(transaction);
                     nodeState.addExecutionResult(transactionId, true, null, null);

@@ -62,8 +62,8 @@ public class NodeMain {
             return;
         }
 
-        // Create NodeState
-        NodeState nodeState = new NodeState();
+        // Create NodeState with org
+        NodeState nodeState = new NodeState(organization);
         
         // Create connection to Sequencer
         NodeSequencerService sequencerService = new NodeSequencerService(sequencerHost, sequencerPort, nodeState, DEBUG_FLAG);

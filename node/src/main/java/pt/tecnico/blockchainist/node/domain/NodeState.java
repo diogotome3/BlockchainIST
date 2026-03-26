@@ -2,8 +2,10 @@ package pt.tecnico.blockchainist.node.domain;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import pt.tecnico.blockchainist.contract.Block;
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
@@ -13,6 +15,14 @@ import pt.tecnico.blockchainist.contract.TransferRequest;
 
 public class NodeState {
 
+    private static final Map<String, String> USER_ORG_MAP = Map.ofEntries(
+        Map.entry("BC", "OrgA"), Map.entry("Alice", "OrgA"), 
+        Map.entry("Bob", "OrgA"), Map.entry("Charlie", "OrgA"), 
+        Map.entry("David", "OrgB"), Map.entry("Emma", "OrgB"),
+        Map.entry("Fred", "OrgB"), Map.entry("Ginger", "OrgC"), 
+        Map.entry("Henry", "OrgC"), Map.entry("Iris", "OrgC")
+    );
+
     private Map<String, Wallet> wallets; // walletId -> Wallet
     private List<Block> ledger;
     // Used to check quickly if a transaction has already been executed
@@ -20,11 +30,16 @@ public class NodeState {
     // Used to store execution results of transactions, so every node has the result of every transaction
     // Needed for duplicate transactions, if the client retries a transaction to another node, the node can return the same result without executing it again
     private Map<String, ExecutionResult> executionResults;
+    private final String organization;
+
+    // Set of transaction IDs that were optimistically executed (transfers only)
+    private final Set<String> optimisticallyExecuted = new HashSet<>();
     
     private final Object stateLock = new Object(); // lock for wallets/ledger/transactions
     private final Object resultsLock = new Object(); // lock for transaction results
 
-    public NodeState() {
+    public NodeState(String organization) {
+        this.organization = organization;
         this.wallets = new HashMap<>();
         this.ledger = new ArrayList<>();
         this.transactions = new HashMap<>();
@@ -102,6 +117,10 @@ public class NodeState {
         }
     }
 
+    public String getOrganization() {
+        return organization;
+    }
+
 
     // Validation methods
     private void validateCreateWallet(String userId, String walletId) {
@@ -140,6 +159,39 @@ public class NodeState {
         }
     }
 
+    public void validateUserOrganization(String userId) {
+        String userOrg = USER_ORG_MAP.get(userId);
+        if (userOrg == null) {
+            throw new IllegalArgumentException("Unknown user: " + userId);
+        }
+        if (!userOrg.equals(organization)) {
+            throw new IllegalArgumentException(
+                "User " + userId + " belongs to " + userOrg + ", not " + organization);
+        }
+    }
+
+    // Validates and optimistically executes a transfer, the transfer is applied to local state immediately
+    public void validateAndExecuteTransfer(
+        String srcUserId, String srcWalletId, String dstWalletId, long amount, String transactionId) {
+        synchronized (stateLock) {
+            validateTransfer(srcUserId, srcWalletId, dstWalletId, amount);
+            transfer(srcUserId, srcWalletId, dstWalletId, amount);
+            optimisticallyExecuted.add(transactionId);
+        }
+    }
+    
+    // Return true if transfer was already executed
+    public boolean wasOptimisticallyExecuted(String transactionId) {
+        synchronized (stateLock) {
+            return optimisticallyExecuted.contains(transactionId);
+        }
+    }
+
+    public void confirmOptimisticExecution(String transactionId) {
+        synchronized (stateLock) {
+            optimisticallyExecuted.remove(transactionId);
+        }
+    }
  
     // Executions methods
     public void addExecutionResult(String transactionId, boolean success, io.grpc.Status status, String description) {

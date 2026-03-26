@@ -1,12 +1,12 @@
 package pt.tecnico.blockchainist.client.grpc;
 
+import java.util.concurrent.TimeUnit;
+
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
 import io.grpc.stub.MetadataUtils;
 import io.grpc.stub.StreamObserver;
-
-import java.util.concurrent.TimeUnit;
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
 import pt.tecnico.blockchainist.contract.CreateWalletResponse;
 import pt.tecnico.blockchainist.contract.DeleteWalletRequest;
@@ -26,7 +26,7 @@ public class ClientNodeService {
     private final NodeServiceGrpc.NodeServiceBlockingStub blockingStub;
     private final NodeServiceGrpc.NodeServiceStub asyncStub;
 
-    private static final int DEFAULT_TIMEOUT = 6;
+    private static final int DEFAULT_TIMEOUT = 10;
 
     public ClientNodeService(String host, int port, boolean debug) {
         if (debug) {
