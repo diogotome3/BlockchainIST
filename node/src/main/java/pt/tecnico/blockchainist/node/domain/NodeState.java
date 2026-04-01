@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import pt.tecnico.blockchainist.contract.Block;
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
@@ -29,7 +30,7 @@ public class NodeState {
     private Map<String, Transaction> transactions; // transactionId -> Transaction
     // Used to store execution results of transactions, so every node has the result of every transaction
     // Needed for duplicate transactions, if the client retries a transaction to another node, the node can return the same result without executing it again
-    private Map<String, ExecutionResult> executionResults;
+    private final ConcurrentHashMap<String, ExecutionResult> executionResults = new ConcurrentHashMap<>();
     private final String organization;
 
     // Set of transaction IDs that were optimistically executed (transfers only)
@@ -42,14 +43,12 @@ public class NodeState {
     private final Map<String, Set<String>> transferDependencies = new HashMap<>();
     
     private final Object stateLock = new Object(); // lock for wallets/ledger/transactions
-    private final Object resultsLock = new Object(); // lock for transaction results
 
     public NodeState(String organization) {
         this.organization = organization;
         this.wallets = new HashMap<>();
         this.ledger = new ArrayList<>();
         this.transactions = new HashMap<>();
-        this.executionResults = new HashMap<>();
 
         wallets.put("bc", new Wallet("bc", "BC"));
         wallets.get("bc").deposit(1000L);
@@ -274,39 +273,29 @@ public class NodeState {
     }
 
 
-
-
-
  
     // Executions methods
     public void addExecutionResult(String transactionId, boolean success, io.grpc.Status status, String description) {
-        synchronized (resultsLock) {
-            executionResults.put(transactionId, new ExecutionResult(success, status, description));
+        executionResults.put(transactionId, new ExecutionResult(success, status, description));
+        synchronized (stateLock) {
+            stateLock.notifyAll();  // wake up dependency waiters
         }
     }
 
     public ExecutionResult getExecutionResult(String transactionId) {
-        synchronized (resultsLock) {
-            return executionResults.get(transactionId);
-        }
+        return executionResults.get(transactionId);
     }
 
     public boolean getExecutionSuccess(String transactionId) {
-        synchronized (resultsLock) {
-            return executionResults.get(transactionId).success;
-        }
+        return executionResults.get(transactionId).success;
     }
 
     public io.grpc.Status getExecutionStatus(String transactionId) {
-        synchronized (resultsLock) {
-            return executionResults.get(transactionId).status;
-        }
+        return executionResults.get(transactionId).status;
     }
 
     public String getExecutionDescription(String transactionId) {
-        synchronized (resultsLock) {
-            return executionResults.get(transactionId).description;
-        }
+        return executionResults.get(transactionId).description; 
     }
 
     private static final class ExecutionResult {

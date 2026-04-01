@@ -26,7 +26,7 @@ public class ClientNodeService {
     private final NodeServiceGrpc.NodeServiceBlockingStub blockingStub;
     private final NodeServiceGrpc.NodeServiceStub asyncStub;
 
-    private static final int DEFAULT_TIMEOUT = 10;
+    private static final int DEFAULT_TIMEOUT = 30;
 
     public ClientNodeService(String host, int port, boolean debug) {
         if (debug) {
