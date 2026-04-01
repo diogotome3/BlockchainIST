@@ -1,6 +1,7 @@
 package pt.tecnico.blockchainist.node;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
@@ -78,6 +79,8 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
     }
 
+
+
     @Override
     public void createWallet(CreateWalletRequest request, StreamObserver<CreateWalletResponse> responseObserver) {
         debug("Create wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
@@ -144,6 +147,8 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
     }
 
+
+
     @Override
     public void deleteWallet(DeleteWalletRequest request, StreamObserver<DeleteWalletResponse> responseObserver) {
         debug("Delete wallet requested: userId=" + request.getUserId() + ", walletId=" + request.getWalletId());
@@ -209,6 +214,8 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
     }
 
+
+
     @Override
     public void transfer(TransferRequest request, StreamObserver<TransferResponse> responseObserver) {
         debug("Transfer requested: srcUserId=" + request.getSrcUserId() + ", srcWalletId=" + request.getSrcWalletId()
@@ -253,26 +260,77 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             }
         }
 
-        // Validate and execute the transfer locally
-        try {
-            nodeState.validateAndExecuteTransfer(request.getSrcUserId(), request.getSrcWalletId(), request.getDstWalletId(), request.getValue(), transactionId);
+        // Check transfer dependencies
+        Set<String> deps = nodeState.computeDependenciesForTransfer(request.getSrcWalletId(), request.getDstWalletId());
+        nodeState.registerTransferDependencies(request.getTransactionId(), deps);
+        // Create request copy with dependencies
+        TransferRequest requestWithDeps = request.toBuilder().addAllDependencyTxIds(deps).build();
 
-        } catch (IllegalArgumentException e) {
-            System.err.println("Failed to transfer " + e.getMessage());
-            responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
+        boolean sameNodeOrganizationWallets = nodeState.areWalletsInNodeOrganization(requestWithDeps.getSrcWalletId(), requestWithDeps.getDstWalletId());
+
+        // Build transaction
+        Transaction transaction = Transaction.newBuilder().setTransfer(requestWithDeps).setTransactionId(transactionId).build();
+
+        if (sameNodeOrganizationWallets) {
+            // Send to sequencer
+            sequencerService.broadcast(transaction);
+
+            nodeState.waitUntilDependenciesSatisfied(deps);
+
+            // Check if transaction already exists it could have been executed while waiting for dependencies
+            if (nodeState.transactionExists(transactionId) || nodeState.getExecutionResult(transactionId) != null) {
+                if (nodeState.getExecutionSuccess(transactionId)) {
+                    TransferResponse response = TransferResponse.newBuilder().build();
+                    responseObserver.onNext(response);
+                    responseObserver.onCompleted();
+                    return;
+                } else {
+                    responseObserver.onError(nodeState.getExecutionStatus(transactionId).withDescription(nodeState.getExecutionDescription(transactionId)).asRuntimeException());
+                    return;
+                }
+            }
+
+            // Validate and execute the transfer locally
+            try {
+                nodeState.validateAndExecuteTransfer(requestWithDeps.getSrcUserId(), requestWithDeps.getSrcWalletId(), requestWithDeps.getDstWalletId(), requestWithDeps.getValue(), transactionId);
+
+            } catch (IllegalArgumentException e) {
+                System.err.println("Failed to transfer " + e.getMessage());
+                responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
+                return;
+            }
+
+            TransferResponse response = TransferResponse.newBuilder().build();
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
             return;
         }
 
-        // Build transaction
-        Transaction transaction = Transaction.newBuilder().setTransfer(request).setTransactionId(transactionId).build();
+        // Different organizations, execute in total order
+        PendingRequest pendingRequest = new PendingRequest();
+        pendingTransactions.put(transactionId, pendingRequest);
 
-        // Send to sequencer
         sequencerService.broadcast(transaction);
 
-        TransferResponse response = TransferResponse.newBuilder().build();
-        responseObserver.onNext(response);
-        responseObserver.onCompleted();
+        try {
+            waitForExecution(pendingRequest);
+        } catch (io.grpc.StatusRuntimeException e) {
+            responseObserver.onError(e);
+            return;
+        }
+
+        if (pendingRequest.success) {
+            TransferResponse response = TransferResponse.newBuilder().build();
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+        } else {
+            responseObserver.onError(pendingRequest.errorStatus
+                .withDescription(pendingRequest.errorDescription)
+                .asRuntimeException());
+        }
     }
+
+
 
     @Override
     public void readBalance(ReadBalanceRequest request, StreamObserver<ReadBalanceResponse> responseObserver) {
@@ -298,6 +356,8 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
     }
 
+
+
     @Override
     public void getBlockchainState(GetBlockchainStateRequest request, StreamObserver<GetBlockchainStateResponse> responseObserver) {
         debug("Blockchain state requested");
@@ -309,6 +369,8 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         responseObserver.onCompleted();
     }
 
+
+    
     public void executeBlock(Block block) {
         synchronized (nodeState) {
             nodeState.addBlockToLedger(block);

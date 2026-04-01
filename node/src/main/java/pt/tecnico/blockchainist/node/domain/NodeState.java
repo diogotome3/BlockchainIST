@@ -34,6 +34,12 @@ public class NodeState {
 
     // Set of transaction IDs that were optimistically executed (transfers only)
     private final Set<String> optimisticallyExecuted = new HashSet<>();
+
+    // Last transfer known for each wallet, used to compute dependencies for new transfers
+    private final Map<String, String> lastTransferByWallet = new HashMap<>();
+
+    // Dependencies of each transfer
+    private final Map<String, Set<String>> transferDependencies = new HashMap<>();
     
     private final Object stateLock = new Object(); // lock for wallets/ledger/transactions
     private final Object resultsLock = new Object(); // lock for transaction results
@@ -170,13 +176,30 @@ public class NodeState {
         }
     }
 
+    public boolean areWalletsInNodeOrganization(String srcWalletId, String dstWalletId) {
+        synchronized (stateLock) {
+            Wallet srcWallet = wallets.get(srcWalletId);
+            Wallet dstWallet = wallets.get(dstWalletId);
+
+            if (srcWallet == null || dstWallet == null) {
+                return false;
+            }
+
+            String srcOrg = USER_ORG_MAP.get(srcWallet.getUserId());
+            String dstOrg = USER_ORG_MAP.get(dstWallet.getUserId());
+
+            return organization.equals(srcOrg) && organization.equals(dstOrg);
+        }
+    }
+
     // Validates and optimistically executes a transfer, the transfer is applied to local state immediately
-    public void validateAndExecuteTransfer(
-        String srcUserId, String srcWalletId, String dstWalletId, long amount, String transactionId) {
+    public void validateAndExecuteTransfer(String srcUserId, String srcWalletId, String dstWalletId, long amount, String transactionId) {
         synchronized (stateLock) {
             validateTransfer(srcUserId, srcWalletId, dstWalletId, amount);
             transfer(srcUserId, srcWalletId, dstWalletId, amount);
             optimisticallyExecuted.add(transactionId);
+            updateLastTransferPointers(transactionId, srcWalletId, dstWalletId);
+            stateLock.notifyAll();
         }
     }
     
@@ -190,8 +213,70 @@ public class NodeState {
     public void confirmOptimisticExecution(String transactionId) {
         synchronized (stateLock) {
             optimisticallyExecuted.remove(transactionId);
+            stateLock.notifyAll();
         }
     }
+
+    public Set<String> computeDependenciesForTransfer(String srcWalletId, String dstWalletId) {
+        synchronized (stateLock) {
+            Set<String> deps = new HashSet<>();
+            String srcLast = lastTransferByWallet.get(srcWalletId);
+            String dstLast = lastTransferByWallet.get(dstWalletId);
+            if (srcLast != null) deps.add(srcLast);
+            if (dstLast != null) deps.add(dstLast);
+            return deps;
+        }
+    }
+
+    public void registerTransferDependencies(String txId, Set<String> deps) {
+        synchronized (stateLock) {
+            transferDependencies.put(txId, new HashSet<>(deps));
+        }
+    }
+
+    // public boolean areDependenciesSatisfied(Set<String> deps) {
+    //     synchronized (stateLock) {
+    //         for (String dep : deps) {
+    //             // If a dependency is not in the ledger and was not optimistically executed, then it's still pending
+    //             if (!executionResults.containsKey(dep) && !optimisticallyExecuted.contains(dep)) {
+    //                 return false;
+    //             }
+    //         }
+    //         return true;
+    //     }
+    // }
+
+    public void waitUntilDependenciesSatisfied(Set<String> deps) {
+        synchronized (stateLock) {
+            while (!areDependenciesSatisfied(deps)) {
+                try {
+                    stateLock.wait();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted while waiting dependencies", e);
+                }
+            }
+        }
+    }
+
+    private boolean areDependenciesSatisfied(Set<String> deps) {
+        for (String dep : deps) {
+            if (!executionResults.containsKey(dep) && !optimisticallyExecuted.contains(dep)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void updateLastTransferPointers(String txId, String srcWalletId, String dstWalletId) {
+        lastTransferByWallet.put(srcWalletId, txId);
+        lastTransferByWallet.put(dstWalletId, txId);
+    }
+
+
+
+
+
  
     // Executions methods
     public void addExecutionResult(String transactionId, boolean success, io.grpc.Status status, String description) {

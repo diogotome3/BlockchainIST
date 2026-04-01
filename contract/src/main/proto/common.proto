@@ -25,6 +25,7 @@ message TransferRequest {
   string dst_walletId = 3;
   uint64 value = 4;
   string transactionId = 5;
+  repeated string dependency_tx_ids = 6;
 }
 
 message Transaction {
