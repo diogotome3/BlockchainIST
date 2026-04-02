@@ -10,7 +10,7 @@ import "common.proto";
 option java_multiple_files = true;
 
 message BroadcastRequest {
-  Transaction transaction = 1;
+  SignedTransaction signed_transaction = 1;
 }
 
 message BroadcastResponse {}
@@ -20,7 +20,7 @@ message DeliverBlockRequest {
 }
 
 message DeliverBlockResponse {
-  Block block = 1;
+  SignedBlock signed_block = 1;
 }
 
 service SequencerService {

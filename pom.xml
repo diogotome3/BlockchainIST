@@ -22,6 +22,7 @@
 		builds the selected projects in order. -->
 	<modules>
 		<module>contract</module>
+		<module>crypto</module>
 		<module>client</module>
 		<module>node</module>
 		<module>sequencer</module>

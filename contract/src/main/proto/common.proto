@@ -11,12 +11,14 @@ message CreateWalletRequest {
   string userId = 1;
   string walletId = 2;
   string transactionId = 3;
+  Signature signature = 4;
 }
 
 message DeleteWalletRequest {
   string userId = 1;
   string walletId = 2;
   string transactionId = 3;
+  Signature signature = 4;
 }
 
 message TransferRequest {
@@ -25,7 +27,8 @@ message TransferRequest {
   string dst_walletId = 3;
   uint64 value = 4;
   string transactionId = 5;
-  repeated string dependency_tx_ids = 6;
+  Signature signature = 6;
+  repeated string dependency_tx_ids = 7;
 }
 
 message Transaction {
@@ -35,6 +38,21 @@ message Transaction {
     DeleteWalletRequest delete_wallet = 3;
     TransferRequest transfer = 4;
   }
+}
+
+message Signature {
+	string signerId = 1;
+	bytes signatureValue = 2;
+}
+
+message SignedTransaction {
+	Transaction transaction = 1;
+	Signature signature = 2;
+}
+
+message SignedBlock {
+	Block block = 1;
+	Signature signature = 2;
 }
 
 message Block {

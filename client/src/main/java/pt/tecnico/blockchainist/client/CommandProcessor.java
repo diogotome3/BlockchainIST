@@ -1,22 +1,31 @@
 package pt.tecnico.blockchainist.client;
 
+import java.security.PrivateKey;
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.Scanner;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
+
+import com.google.protobuf.ByteString;
+
 import java.util.UUID;
 import io.grpc.stub.StreamObserver;
 
 import io.grpc.StatusRuntimeException;
 import pt.tecnico.blockchainist.client.grpc.ClientNodeService;
+import pt.tecnico.blockchainist.client.security.ClientCrypto;
 import pt.tecnico.blockchainist.contract.CreateWalletRequest;
 import pt.tecnico.blockchainist.contract.CreateWalletResponse;
 import pt.tecnico.blockchainist.contract.DeleteWalletRequest;
 import pt.tecnico.blockchainist.contract.DeleteWalletResponse;
 import pt.tecnico.blockchainist.contract.GetBlockchainStateResponse;
 import pt.tecnico.blockchainist.contract.ReadBalanceResponse;
+import pt.tecnico.blockchainist.contract.Transaction;
 import pt.tecnico.blockchainist.contract.TransferRequest;
 import pt.tecnico.blockchainist.contract.TransferResponse;
+import pt.tecnico.blockchainist.contract.Signature;
 
 public class CommandProcessor {
 
@@ -36,6 +45,8 @@ public class CommandProcessor {
 
     private final AtomicLong commandCounter = new AtomicLong(0);
     private final ArrayList<ClientNodeService> nodes;
+
+    private final Map<String, PrivateKey> privateKeys = new ConcurrentHashMap<>();
 
     public CommandProcessor(ArrayList<ClientNodeService> nodes) {
         this.nodes = nodes;
@@ -69,7 +80,7 @@ public class CommandProcessor {
                         break;
 
                     case BALANCE_BLOCKING:
-                        this.balance(split, true);
+                        this.balance(split);
                         break;
 
                     case TRANSFER_BLOCKING:
@@ -108,6 +119,24 @@ public class CommandProcessor {
         }
     }
 
+    private PrivateKey getUserPrivateKey(String userId) throws RuntimeException {
+        return privateKeys.computeIfAbsent(userId, id -> {
+            try { 
+                return ClientCrypto.loadUserPrivateKey(id); 
+            } catch (Exception e) { 
+                throw new RuntimeException("Failed to load private key for " + id, e); 
+            }
+        });
+    }
+
+    private byte[] signTransaction(Transaction tx, String userId) throws RuntimeException {
+        try {
+            return ClientCrypto.signTransactionBytes(tx.toByteArray(), getUserPrivateKey(userId));
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to sign transaction", e);
+        }
+    }
+
     private void create(String[] split, boolean isBlocking) {
         this.checkCreateCommandArgs(split);
 
@@ -124,10 +153,29 @@ public class CommandProcessor {
             .setWalletId(walletId)
             .setTransactionId(transactionId)
             .build();
+        
+        Transaction tx = Transaction.newBuilder()
+            .setTransactionId(transactionId)
+            .setCreateWallet(request)
+            .build();
+
+        byte[] signatureValue;
+        try {
+            signatureValue = signTransaction(tx, userId);
+        } catch (RuntimeException e) {
+            System.err.println("Failed to sign transaction: " + e.getMessage());
+            return;
+        }
+        Signature signature = Signature.newBuilder()
+            .setSignerId(userId)
+            .setSignatureValue(ByteString.copyFrom(signatureValue))
+            .build();
+
+        CreateWalletRequest signedRequest = request.toBuilder().setSignature(signature).build();
 
         // Non blocking
         if (!isBlocking) {
-            nodes.get(nodeIndex).createWalletAsync(request, nodeDelay, new StreamObserver<CreateWalletResponse>() {
+            nodes.get(nodeIndex).createWalletAsync(signedRequest, nodeDelay, new StreamObserver<CreateWalletResponse>() {
                 @Override
                 public void onNext(CreateWalletResponse response) {
                     System.out.println("OK " + commandNumber);
@@ -156,7 +204,7 @@ public class CommandProcessor {
             int i = (nodeIndex + attempt) % nodes.size();
 
             try {
-                CreateWalletResponse response = nodes.get(i).createWallet(request, nodeDelay);
+                CreateWalletResponse response = nodes.get(i).createWallet(signedRequest, nodeDelay);
                 System.out.println("OK " + commandNumber);
                 System.out.print(response.toString());
                 return;
@@ -168,7 +216,6 @@ public class CommandProcessor {
                             || code == io.grpc.Status.Code.CANCELLED) {
                     continue;
                 }
-                // INVALID_ARGUMENT, etc... devolve logo ao cliente
                 System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
                 return;
             }
@@ -195,9 +242,28 @@ public class CommandProcessor {
             .setTransactionId(transactionId)
             .build();
 
+        Transaction tx = Transaction.newBuilder()
+            .setTransactionId(transactionId)
+            .setDeleteWallet(request)
+            .build();
+
+        byte[] signatureValue;
+        try {
+            signatureValue = signTransaction(tx, userId);
+        } catch (RuntimeException e) {
+            System.err.println("Failed to sign transaction: " + e.getMessage());
+            return;
+        }
+        Signature signature = Signature.newBuilder()
+            .setSignerId(userId)
+            .setSignatureValue(ByteString.copyFrom(signatureValue))
+            .build();
+
+        DeleteWalletRequest signedRequest = request.toBuilder().setSignature(signature).build();
+
         // Non blocking
         if (!isBlocking) {
-            nodes.get(nodeIndex).deleteWalletAsync(request, nodeDelay, new StreamObserver<DeleteWalletResponse>() {
+            nodes.get(nodeIndex).deleteWalletAsync(signedRequest, nodeDelay, new StreamObserver<DeleteWalletResponse>() {
                 @Override
                 public void onNext(DeleteWalletResponse response) {
                     System.out.println("OK " + commandNumber);
@@ -226,7 +292,7 @@ public class CommandProcessor {
             int i = (nodeIndex + attempt) % nodes.size();
 
             try {
-                DeleteWalletResponse response = nodes.get(i).deleteWallet(request, nodeDelay);
+                DeleteWalletResponse response = nodes.get(i).deleteWallet(signedRequest, nodeDelay);
                 System.out.println("OK " + commandNumber);
                 System.out.print(response.toString());
                 return;
@@ -238,7 +304,6 @@ public class CommandProcessor {
                             || code == io.grpc.Status.Code.CANCELLED) {
                     continue;
                 }
-                // INVALID_ARGUMENT, etc... devolve logo ao cliente
                 System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
                 return;
             }
@@ -269,9 +334,29 @@ public class CommandProcessor {
             .setTransactionId(transactionId)
             .build();
 
+        Transaction tx = Transaction.newBuilder()
+            .setTransactionId(transactionId)
+            .setTransfer(request)
+            .build();
+
+        byte[] signatureValue;
+        try {
+            signatureValue = signTransaction(tx, sourceUserId);
+        } catch (RuntimeException e) {
+            System.err.println("Failed to sign transaction: " + e.getMessage());
+            return;
+        }
+        Signature signature = Signature.newBuilder()
+            .setSignerId(sourceUserId)
+            .setSignatureValue(ByteString.copyFrom(signatureValue))
+            .build();
+
+        TransferRequest signedRequest = request.toBuilder().setSignature(signature).build();
+        
+
         // Non blocking
         if (!isBlocking) {
-            nodes.get(nodeIndex).transferAsync(request, nodeDelay, new StreamObserver<TransferResponse>() {
+            nodes.get(nodeIndex).transferAsync(signedRequest, nodeDelay, new StreamObserver<TransferResponse>() {
                 @Override
                 public void onNext(TransferResponse response) {
                     System.out.println("OK " + commandNumber);
@@ -300,7 +385,7 @@ public class CommandProcessor {
             int i = (nodeIndex + attempt) % nodes.size();
 
             try {
-                TransferResponse response = nodes.get(i).transfer(request, nodeDelay);
+                TransferResponse response = nodes.get(i).transfer(signedRequest, nodeDelay);
                 System.out.println("OK " + commandNumber);
                 System.out.print(response.toString());
                 return;
@@ -312,7 +397,6 @@ public class CommandProcessor {
                             || code == io.grpc.Status.Code.CANCELLED) {
                     continue;
                 }
-                // INVALID_ARGUMENT, etc... devolve logo ao cliente
                 System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
                 return;
             }
@@ -322,7 +406,7 @@ public class CommandProcessor {
     }
 
 
-    private void balance(String[] split, boolean isBlocking) {
+    private void balance(String[] split) {
         this.checkBalanceCommandArgs(split);
 
         Long commandNumber = this.commandCounter.incrementAndGet();
@@ -347,7 +431,6 @@ public class CommandProcessor {
                             || code == io.grpc.Status.Code.CANCELLED) {
                     continue;
                 }
-                // INVALID_ARGUMENT, etc... devolve logo ao cliente
                 System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
                 return;
             }
@@ -380,7 +463,6 @@ public class CommandProcessor {
                             || code == io.grpc.Status.Code.CANCELLED) {
                     continue;
                 }
-                // INVALID_ARGUMENT, etc... devolve logo ao cliente
                 System.err.println("ERRO " + commandNumber + "\n" + e.getStatus().getDescription());
                 return;
             }

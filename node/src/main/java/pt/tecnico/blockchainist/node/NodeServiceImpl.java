@@ -1,5 +1,6 @@
 package pt.tecnico.blockchainist.node;
 
+import java.security.PublicKey;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,6 +22,10 @@ import pt.tecnico.blockchainist.contract.TransferRequest;
 import pt.tecnico.blockchainist.contract.TransferResponse;
 import pt.tecnico.blockchainist.node.domain.NodeState;
 import pt.tecnico.blockchainist.node.grpc.NodeSequencerService;
+import pt.tecnico.blockchainist.node.security.NodeCrypto;
+import pt.tecnico.blockchainist.contract.Signature;
+import pt.tecnico.blockchainist.contract.SignedTransaction;
+import pt.tecnico.blockchainist.contract.SignedBlock;
 
 public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
@@ -30,25 +35,37 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
     private final NodeState nodeState;
     private final NodeSequencerService sequencerService;
     private Map<String, PendingRequest> pendingTransactions; // transactionId -> PendingRequest
+    private static Map<String, PublicKey> publicKeys = new ConcurrentHashMap<>(); // userId -> PublicKey
+    private static PublicKey sequencerPublicKey;
 
     private final Thread blockDeliveryThread;
     private int nextBlockNumber = 1;
     private volatile boolean shuttingDown = false;
 
     public NodeServiceImpl(NodeSequencerService sequencerService, NodeState nodeState, boolean debug) {
-        this.sequencerService = sequencerService;
-        this.nodeState = nodeState;
-        // ConcurrentHashMap?
-        this.pendingTransactions = new ConcurrentHashMap<>(); 
-
-        BlockDelivery blockDelivery = new BlockDelivery();
-        this.blockDeliveryThread = new Thread(blockDelivery);
-        this.blockDeliveryThread.start();
-
         if (debug) {
             NodeServiceImpl.debug = true;
             System.err.println("Debug mode enabled");
         }
+        this.sequencerService = sequencerService;
+        this.nodeState = nodeState;
+        this.pendingTransactions = new ConcurrentHashMap<>(); 
+        try {
+            publicKeys = NodeCrypto.loadUserPublicKeys(nodeState.getUserIds());
+            debug("Public keys loaded");
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to load user public keys: " + e.getMessage(), e);
+        }
+        try {
+            sequencerPublicKey = NodeCrypto.loadSequencerPublicKey();
+            debug("Sequencer public key loaded");
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to load sequencer public key: " + e.getMessage(), e);
+        }
+
+        BlockDelivery blockDelivery = new BlockDelivery();
+        this.blockDeliveryThread = new Thread(blockDelivery);
+        this.blockDeliveryThread.start();
     }
 
     // Helper method to print debug messages
@@ -79,6 +96,69 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         }
     }
 
+    private Transaction buildCreateWalletTransaction(CreateWalletRequest request) {
+        CreateWalletRequest unsignedRequest = request.toBuilder().clearSignature().build();
+        return Transaction.newBuilder()
+            .setTransactionId(unsignedRequest.getTransactionId())
+            .setCreateWallet(unsignedRequest)
+            .build();
+    }
+
+    private Transaction buildDeleteWalletTransaction(DeleteWalletRequest request) {
+        DeleteWalletRequest unsignedRequest = request.toBuilder().clearSignature().build();
+        return Transaction.newBuilder()
+            .setTransactionId(unsignedRequest.getTransactionId())
+            .setDeleteWallet(unsignedRequest)
+            .build();
+    }
+
+    private Transaction buildTransferTransaction(TransferRequest request) {
+        TransferRequest unsignedRequest = request.toBuilder().clearSignature().build();
+        return Transaction.newBuilder()
+            .setTransactionId(unsignedRequest.getTransactionId())
+            .setTransfer(unsignedRequest)
+            .build();
+    }
+
+    private void verifyClientSignature(Transaction tx, Signature sig, String expectedSigner) throws io.grpc.StatusRuntimeException {
+        if (!sig.getSignerId().equals(expectedSigner)) {
+            throw io.grpc.Status.UNAUTHENTICATED.withDescription("Signer does not match request user").asRuntimeException();
+        }
+        PublicKey key = publicKeys.get(sig.getSignerId());
+        if (key == null) {
+            throw io.grpc.Status.UNAUTHENTICATED.withDescription("Unknown signer public key").asRuntimeException();
+        }
+        boolean ok;
+        try {
+            ok = NodeCrypto.verifySignature(tx.toByteArray(), sig.getSignatureValue().toByteArray(), key);
+        } catch (Exception e) {
+            throw io.grpc.Status.UNAUTHENTICATED.withDescription("Signature verification error").asRuntimeException();
+        }
+        if (!ok) {
+            throw io.grpc.Status.UNAUTHENTICATED.withDescription("Invalid client signature").asRuntimeException();
+        }
+    }
+
+    private void verifySequencerBlockSignature(SignedBlock signedBlock) throws io.grpc.StatusRuntimeException {
+        if (!signedBlock.hasSignature()) {
+            throw io.grpc.Status.UNAUTHENTICATED
+                .withDescription("Missing sequencer block signature")
+                .asRuntimeException();
+        }
+        boolean ok;
+        try {
+            ok = NodeCrypto.verifySignature(
+                signedBlock.getBlock().toByteArray(),
+                signedBlock.getSignature().getSignatureValue().toByteArray(),
+                sequencerPublicKey
+            );
+        } catch (Exception e) {
+            throw io.grpc.Status.UNAUTHENTICATED.withDescription("Sequencer block signature verification error").asRuntimeException();
+        }
+        if (!ok) {
+            throw io.grpc.Status.UNAUTHENTICATED.withDescription("Invalid sequencer block signature").asRuntimeException();
+        }
+    }
 
 
     @Override
@@ -96,6 +176,17 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
             return;
         }
+        // Validate client signature
+        Transaction transaction = buildCreateWalletTransaction(request);
+        try {
+            verifyClientSignature(transaction, request.getSignature(), request.getUserId());
+            debug("Client signature verified successfully");
+        } catch (io.grpc.StatusRuntimeException e) {
+            System.err.println("Client signature verification failed: " + e.getStatus().getDescription());
+            responseObserver.onError(e);
+            return;
+        }
+
         // Validate organization
         try {
             nodeState.validateUserOrganization(request.getUserId());
@@ -121,13 +212,17 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             }
         }
 
-        // Build transaction
-        Transaction transaction = Transaction.newBuilder().setCreateWallet(request).setTransactionId(transactionId).build();
         PendingRequest pendingRequest = new PendingRequest();
         pendingTransactions.put(transactionId, pendingRequest);
 
+        // Create signed transaction and send to sequencer
+        SignedTransaction signedTransaction = SignedTransaction.newBuilder()
+            .setTransaction(transaction)          
+            .setSignature(request.getSignature()) 
+            .build();
+
         // Send to sequencer
-        sequencerService.broadcast(transaction);
+        sequencerService.broadcast(signedTransaction);
 
         // Wait for transaction to be executed
         try {
@@ -164,6 +259,16 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
             return;
         }
+        // Validate client signature
+        Transaction transaction = buildDeleteWalletTransaction(request);
+        try {
+            verifyClientSignature(transaction, request.getSignature(), request.getUserId());
+            debug("Client signature verified successfully");
+        } catch (io.grpc.StatusRuntimeException e) {
+            System.err.println("Client signature verification failed: " + e.getStatus().getDescription());
+            responseObserver.onError(e);
+            return;
+        }
         // Validate organization
         try {
             nodeState.validateUserOrganization(request.getUserId());
@@ -188,13 +293,16 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             }
         }
 
-        // Build transaction
-        Transaction transaction = Transaction.newBuilder().setDeleteWallet(request).setTransactionId(transactionId).build();
         PendingRequest pendingRequest = new PendingRequest();
         pendingTransactions.put(transactionId, pendingRequest);
 
-        // Send to sequencer
-        sequencerService.broadcast(transaction);
+        // Create signed transaction and send to sequencer
+        SignedTransaction signedTransaction = SignedTransaction.newBuilder()
+            .setTransaction(transaction)          
+            .setSignature(request.getSignature()) 
+            .build();
+
+        sequencerService.broadcast(signedTransaction);
 
         // Wait for transaction to be executed
         try {
@@ -236,6 +344,16 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
             responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
             return;
         }
+        // Validate client signature
+        Transaction transaction = buildTransferTransaction(request);
+        try {
+            verifyClientSignature(transaction, request.getSignature(), request.getSrcUserId());
+            debug("Client signature verified successfully");
+        } catch (io.grpc.StatusRuntimeException e) {
+            System.err.println("Client signature verification failed: " + e.getStatus().getDescription());
+            responseObserver.onError(e);
+            return;
+        }
         // Validate organization
         try {
             nodeState.validateUserOrganization(request.getSrcUserId());
@@ -268,12 +386,13 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
 
         boolean sameNodeOrganizationWallets = nodeState.areWalletsInNodeOrganization(requestWithDeps.getSrcWalletId(), requestWithDeps.getDstWalletId());
 
-        // Build transaction
-        Transaction transaction = Transaction.newBuilder().setTransfer(requestWithDeps).setTransactionId(transactionId).build();
-
         if (sameNodeOrganizationWallets) {
-            // Send to sequencer
-            sequencerService.broadcast(transaction);
+            // Create signed transaction and send to sequencer
+            SignedTransaction signedTransaction = SignedTransaction.newBuilder()
+                .setTransaction(transaction)          
+                .setSignature(request.getSignature()) 
+                .build();
+            sequencerService.broadcast(signedTransaction);
 
             nodeState.waitUntilDependenciesSatisfied(deps);
 
@@ -310,7 +429,13 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         PendingRequest pendingRequest = new PendingRequest();
         pendingTransactions.put(transactionId, pendingRequest);
 
-        sequencerService.broadcast(transaction);
+        // Create signed transaction and send to sequencer
+        SignedTransaction signedTransaction = SignedTransaction.newBuilder()
+            .setTransaction(transaction)          
+            .setSignature(request.getSignature()) 
+            .build();
+
+        sequencerService.broadcast(signedTransaction);
 
         try {
             waitForExecution(pendingRequest);
@@ -471,10 +596,10 @@ public class NodeServiceImpl extends NodeServiceGrpc.NodeServiceImplBase {
         public void run() {
             while (!shuttingDown && !Thread.currentThread().isInterrupted()) {
                 try {
-                    Block block = sequencerService.requestBlock(nextBlockNumber);
-
-                    debug("Received block " + block.getBlockNumber());
-                    executeBlock(block);
+                    SignedBlock signedBlock = sequencerService.requestSignedBlock(nextBlockNumber);
+                    verifySequencerBlockSignature(signedBlock);
+                    debug("Received signed block " + signedBlock.getBlock().getBlockNumber());
+                    executeBlock(signedBlock.getBlock());
                     nextBlockNumber++;
 
                 } catch (Exception e) {

@@ -4,35 +4,57 @@
 Abaixo de cada requisito, respondam: "Sim" ou "Não" ou "Sim mas com erros: [enumerar sucintamente os erros]"
 
 - Suporta a execução/resposta a pedidos de transferência antes da transação correspondente ser entregue pelo sequenciador [C.1].
+Sim
 
 - As transações são assinadas digitalmente pelo utilizador que as invocou e as respetivas assinaturas são verificadas antes de cada transação ser executada nas réplicas [C.2].
+Sim
 
 - A blockchain gerada pelo sequenciador é assinada digitalmente e as assinaturas correspondentes são verificadas pelos nós que recebem cada bloco [C.2].
-
+Sim
 
 2) Descrevam sucintamente as principais alterações que o grupo aplicou a cada componente indicada abaixo (máx. 800 palavras)
 Idealmente, componham uma lista de itens (cada um iniciado por um hífen, tal como a listagem dos requisitos apresentada acima).
 Refiram ainda se houve alterações aos argumentos de linha de comando dos executáveis, quais foram e qual a sua justificação.
 
 Aos .proto:
+- Adicionar repeated string dependency_tx_ids = 6 à mensagem TransferRequest em common.proto, para permitir que o nó envie ao sequenciador as dependências de cada transferência
+- Adicionar Signature a CreateWalletRequest, DeleteWalletRequest, TransferRequest
+- Adicionar SignedTransaction e SignedBlock em common.proto.
+- Alterar node-sequencer.proto para transportar SignedTransaction em BroadcastRequest e SignedBlock em DeliverBlockResponse.
 
 Ao programa do Cliente:
+- Geração de assinatura digital de cada Transaction com a chave privada do utilizador
+- Inclusão de signerId e signatureValue no pedido enviado ao nó.
+
 
 Ao programa do Nó:
+- Adicionar USER_ORG_MAP no NodeState com o mapeamento utilizador, organização
+- Implementar execução otimista de transferências
+- Gerir dependências causais, antes de executar otimisticamente uma transferência, o nó calcula as dependências (computeDependenciesForTransfer)
+- Quando um bloco chega do sequenciador com uma transferência já executada otimisticamente, o nó impede a re-execução (wasOptimisticallyExecuted) e confirma (confirmOptimisticExecution)
+- Carregamento das chaves públicas dos utilizadores e da chave pública do sequenciador (Seq.pub).
+- Verificação da assinatura do cliente em cada operação de escrita antes de processar e enviar ao sequenciador.
+- Verificação da assinatura dos blocos recebidos do sequenciador antes da execução.
 
 Ao programa do Sequenciador:
-
+- Receção de SignedTransaction no broadcast
+- Assinatura de cada bloco fechado com a chave privada do sequenciador 
+- Entrega de SignedBlock aos nós no DeliverBlock.
 
 
 3) Na vossa solução para o requisito da C.1, em quais condições uma transferência **NÃO** é executada pelo nó (que recebeu o pedido respetivo) antes da transação ser enviada ao sequenciador? (máx. 100 palavras)
-
+Quando a carteira de origem e/ou a carteira de destino pertencem a utilizadores de uma organização diferente da organização do nó que recebeu o pedido. 
+Nesse caso, a transferência segue o fluxo de ordem total: é enviada ao sequenciador e o nó espera que seja entregue num bloco antes de a executar e responder ao cliente.
 
 
 4) Como foi frisado na primeira aula teórica, não é aceitável o uso de GenAI/Code Copilots para gerar código usado diretamente no projeto.
 Tendo isto em conta, respondam brevemente às seguintes 3 perguntas:
 
 i) Os membros do grupo conseguem explicar o código submetido se tal for perguntado na discussão do projeto (feita sem recurso a AI)?
+Sim
 
 ii) Os membros do grupo conseguem defender todas as decisões de desenho e implementação se tal for perguntado na discussão do projeto (feita sem recurso a AI)?
+Sim
 
 iii) Usaram alguma(s) ferramenta(s) de AI? Se sim, para que uso?
+Sim. Esclarecimento de dúvidas e facilitar criação de testes.

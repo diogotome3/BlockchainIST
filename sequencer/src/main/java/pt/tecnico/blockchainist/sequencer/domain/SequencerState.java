@@ -7,13 +7,13 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
-import pt.tecnico.blockchainist.contract.Transaction;
 import pt.tecnico.blockchainist.contract.Block;
+import pt.tecnico.blockchainist.contract.SignedTransaction;
 
 public class SequencerState {
 
     private List<Block> blocks = new ArrayList<>();
-    private List<Transaction> pendingTransactions = new ArrayList<>();
+    private List<SignedTransaction> pendingTransactions = new ArrayList<>();
 
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "sequencer-timer");
@@ -30,12 +30,12 @@ public class SequencerState {
         this.blockTimeout = blockTimeout;
     }
 
-    public synchronized void broadcast(Transaction transaction) {
+    public synchronized void broadcast(SignedTransaction signedTransaction) {
         // Ignore duplicate transactions not already executed by the nodes
-        if (pendingTransactions.contains(transaction)){
+        if (pendingTransactions.contains(signedTransaction)){
             return;
         }
-        pendingTransactions.add(transaction);
+        pendingTransactions.add(signedTransaction);
         if (pendingTransactions.size() == 1) {
             // start timeout when the first transaction for a new block arrives
             scheduleTimeout();
@@ -50,7 +50,7 @@ public class SequencerState {
         int blockNumber = blocks.size() + 1;
         Block block = Block.newBuilder()
                 .setBlockNumber(blockNumber)
-                .addAllTransactions(pendingTransactions)
+                .addAllTransactions(pendingTransactions.stream().map(SignedTransaction::getTransaction).toList())
                 .build();
         blocks.add(block);
         pendingTransactions.clear();

@@ -54,6 +54,9 @@ public class NodeState {
         wallets.get("bc").deposit(1000L);
     }
 
+    public List<String> getUserIds() {
+        return new ArrayList<>(USER_ORG_MAP.keySet());
+    }
 
     public void executeTransaction(Transaction transaction) {
         synchronized (stateLock) {
@@ -233,17 +236,6 @@ public class NodeState {
         }
     }
 
-    // public boolean areDependenciesSatisfied(Set<String> deps) {
-    //     synchronized (stateLock) {
-    //         for (String dep : deps) {
-    //             // If a dependency is not in the ledger and was not optimistically executed, then it's still pending
-    //             if (!executionResults.containsKey(dep) && !optimisticallyExecuted.contains(dep)) {
-    //                 return false;
-    //             }
-    //         }
-    //         return true;
-    //     }
-    // }
 
     public void waitUntilDependenciesSatisfied(Set<String> deps) {
         synchronized (stateLock) {
