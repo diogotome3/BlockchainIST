@@ -17,20 +17,20 @@ NC='\033[0m'
 ################################################
 
 exec_client() {
-    mvn --quiet -f "$MVN_ROOT_POM" -pl client exec:java < $1 > $2
+    mvn --quiet -f "$MVN_ROOT_POM" -pl client exec:java < "$1" > "$2"
 }
 
 ################################################
 
 echo "Running tests"
 
-rm -rf $TEST_OUTPUTS
-mkdir -p $TEST_OUTPUTS
+rm -rf "$TEST_OUTPUTS"
+mkdir -p "$TEST_OUTPUTS"
 
 i=1
 while true; do
     TEST=$(printf "%02d" $i);
-    if [ -e ${INPUTS}/input$TEST.txt ]; then 
+    if [ -e "${INPUTS}/input${TEST}.txt" ]; then 
         exec_client "${INPUTS}/input${TEST}.txt" "${TEST_OUTPUTS}/out${TEST}.txt"
         if diff -u "${TEST_OUTPUTS}/out${TEST}.txt" "${EXPECTED_OUTPUTS}/out${TEST}.txt"; then
             printf "${GREEN}[%s] TEST PASSED${NC}\n" "${TEST}"

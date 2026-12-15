@@ -421,7 +421,7 @@ public class CommandProcessor {
             try {
                 ReadBalanceResponse response = nodes.get(i).readBalance(walletId, nodeDelay);
                 System.out.println("OK " + commandNumber);
-                System.out.print(response.toString());
+                System.out.println(response.getBalance());
                 return;
             } catch (StatusRuntimeException e) {
                 io.grpc.Status.Code code = e.getStatus().getCode();
